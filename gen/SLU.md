@@ -1,7 +1,7 @@
 # Static-structure supernodal LU source
 
 `gen_slu_leaves.f90` retains the scalar mathematics of the supernodal LU
-(`docs/lu-supernodal.md`): the update `a-b*c`, the division `a/b` by a nonzero
+(`src/native/lu-supernodal.md`): the update `a-b*c`, the division `a/b` by a nonzero
 pivot and the scaling product `a*b*c`. FortSym emits them as pure elemental
 value leaves. No derivative leaves are emitted: derivatives differentiate the
 solve equation, never the factorization.

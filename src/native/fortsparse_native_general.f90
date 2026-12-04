@@ -1630,7 +1630,7 @@ contains
 
     subroutine supernodal_factor(self,n,ptr,rows,values,refine,reuse,status,reused)
         ! Supernodal LU (mode 6) with the factor-time gates, the mandatory
-        ! validation and the scalar fallback of docs/lu-supernodal.md section 6.
+        ! validation and the scalar fallback of src/native/lu-supernodal.md section 6.
         ! reuse keeps a retained analysis for the same pattern (section 8); a
         ! pattern outside the structure or a failed gate analyzes again, and a
         ! fresh analysis that still fails falls back to the scalar LU.
@@ -2037,7 +2037,7 @@ contains
         ! A negative request selects the native default: maximum-candidate row
         ! pivoting after row scaling (1.0) without refinement, and the
         ! diagonal-preferring threshold 0.01 when every solve is refined and
-        ! gated against the original matrix (docs/native-cpu.md).
+        ! gated against the original matrix (docs/user/matrix-classes.md).
         real(dp), intent(in) :: requested
         logical, intent(in) :: refine
         threshold = requested

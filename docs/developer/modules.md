@@ -1,4 +1,6 @@
-# Module overview
+---
+title: Modules
+---
 
 Most applications import `fortsparse`, which re-exports the matrix, solver,
 status and option interfaces. Import narrower modules when their ownership or
@@ -17,10 +19,10 @@ build boundary matters.
 | `fortsparse_ilutp` | Thresholded incomplete LU with pivoting |
 
 Native factors live in `src/native/`. Optional SuperLU bindings live in
-`src/superlu/`; the UMFPACK interprocess client is under `src/ipc/`, while its
+`src/superlu/`. The UMFPACK interprocess client is under `src/ipc/`, while its
 separate GPL executable is under `helper/`. MUMPS is outside the fpm source tree
-in `backends/mumps/`. The [licensing guide](licensing.md) explains these build
+in `backends/mumps/`. The [licensing guide](../user/licensing.html) explains these build
 boundaries.
 
-The C interface is declared by `include/fortsparse_native.h`; its layouts and
-status contract are in [the native C/C++ guide](native-c-api.md).
+The C interface is declared by `include/fortsparse_native.h`. Its layouts and
+status contract are in [the C API page](../user/c-api.html).

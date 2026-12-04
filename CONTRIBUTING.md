@@ -1,7 +1,7 @@
 # Contributing to FortSparse
 
-Start with [building and linking](docs/building.md), the
-[module overview](docs/modules.md) and [implementation status](docs/status.md).
+Start with [building and linking](docs/developer/building.md), the
+[module overview](docs/developer/modules.md) and [verification](docs/developer/verification.md).
 Keep each change focused and preserve existing matrix-class, ownership and
 status-code contracts. A numerical change needs an analytical or independent
 behavioral test in the existing `test/` tree.
@@ -14,8 +14,8 @@ cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
 ```
 
-The native CPU-only fpm build links BLAS/LAPACK. Use `fpm test --target NAME`
-for affected tests. See [the build guide](docs/building.md) for optional
+The fpm build has the native CPU solvers on fortnum's BLAS and LAPACK. Use `fpm test --target NAME`
+for affected tests. See [the build guide](docs/developer/building.md) for optional
 backends, system dependencies and compiler limitations. Run the configured
 checks for every affected backend; a successful native-only build does not
 verify an external backend.
@@ -24,7 +24,7 @@ The library is MIT licensed. Never add GPL source or headers to `src/`, or
 link UMFPACK or another GPL solver into the `fortsparse` target. UMFPACK stays
 in the separate helper under `helper/`, reached through interprocess
 communication. Verify the link boundary when changing backend dependencies;
-see [licensing](docs/licensing.md).
+see [licensing](docs/user/licensing.md).
 
 Each backend implements factor, solve and free operations for its advertised
 real and complex matrix classes. Map native errors to the public status codes,

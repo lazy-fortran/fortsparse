@@ -297,7 +297,7 @@ reported active team. This is a memory-policy choice, not an external fallback.
 The optional ninth `bench_spd` argument sets `host_memory_limit_bytes` (zero
 means unlimited); argument seven remains ordering and eight remains matrix path.
 Explicit AMD/ND with this policy is currently unsupported. See
-[the memory contract](../docs/memory.md) for the exact cap scope.
+[the memory contract](../docs/user/memory.md) for the exact cap scope.
 
 The existing CSV columns retain their names/order, with numeric memory columns
 appended. `plan_s` measures the separate public planning call;
