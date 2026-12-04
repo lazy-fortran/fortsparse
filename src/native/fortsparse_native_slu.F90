@@ -58,6 +58,8 @@ module fortsparse_native_slu
     implicit none
     private
     public :: slu_factor_t
+    ! gfortran < 16 gives private procedures that a submodule calls no symbol.
+    public :: blas_lwork
 
     integer, parameter, public :: SLU_ORDER_AMD = 1, SLU_ORDER_ND = 2
     ! Ledger phases, in analysis order (failure reports name the phase).
