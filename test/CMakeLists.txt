@@ -636,6 +636,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang
     set_tests_properties(test_general_amd PROPERTIES LABELS "native;lu;fast" TIMEOUT 60)
 endif()
 
+# 4.3 GB of row indices: the smallest pattern whose A+A^T count exceeds int32.
+add_executable(test_amd_aat_count ../test-cmake/native/test_amd_aat_count.f90)
+target_link_libraries(test_amd_aat_count PRIVATE fortsparse)
+add_test(NAME test_amd_aat_count COMMAND test_amd_aat_count)
+set_tests_properties(test_amd_aat_count PROPERTIES LABELS "native;lu;memory" TIMEOUT 120)
 add_executable(test_native_order_amd_bounded ../test-cmake/native/test_amd_bounded.c)
 target_link_libraries(test_native_order_amd_bounded PRIVATE fortsparse ${CMAKE_DL_LIBS})
 target_include_directories(test_native_order_amd_bounded PRIVATE ../src/native)
