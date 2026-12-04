@@ -1,4 +1,6 @@
 module fortsparse_csc
+    !! Compressed sparse column (CSC) matrices with one-based indices, their
+    !! assembly from coordinate triplets and basic operations.
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_positive_inf
     use fortsparse_kinds, only: dp, i8
     use fortsparse_status, only: fortsparse_status_t, status_set, &
@@ -7,15 +9,15 @@ module fortsparse_csc
     implicit none
     private
 
-    ! Matrices with fewer stored entries than this are multiplied serially.
+    !> Matrices with fewer stored entries than this are multiplied serially.
     integer, parameter :: MATVEC_MIN_NNZ = 20000
     integer, parameter :: TRIPLET_MIN_NNZ = 20000
-    ! Upper bound on the team size used by the matvec.
+    !> Upper bound on the team size used by the matvec.
     integer, parameter :: MAXT = 512
 
-    ! Compressed-sparse-column matrix, real double values.
-    ! Indices are 1-based Fortran indices: col_ptr has size ncol+1,
-    ! row_idx and val have size nnz, row_idx values lie in [1, nrow].
+    !> Compressed-sparse-column matrix, real double values.
+    !> Indices are 1-based Fortran indices: col_ptr has size ncol+1,
+    !> row_idx and val have size nnz, row_idx values lie in [1, nrow].
     type, public :: csc_t
         integer               :: nrow = 0
         integer               :: ncol = 0
@@ -25,7 +27,7 @@ module fortsparse_csc
         real(dp), allocatable :: val(:)
     end type csc_t
 
-    ! Compressed-sparse-column matrix, complex double values.
+    !> Compressed-sparse-column matrix, complex double values.
     type, public :: csc_z_t
         integer                  :: nrow = 0
         integer                  :: ncol = 0
@@ -35,7 +37,7 @@ module fortsparse_csc
         complex(dp), allocatable :: val(:)
     end type csc_z_t
 
-    ! Coordinates and reduction order for repeated real triplet assemblies.
+    !> Coordinates and reduction order for repeated real triplet assemblies.
     type, public :: csc_triplet_plan_t
         private
         integer :: nrow = 0
@@ -60,21 +62,21 @@ module fortsparse_csc
         module procedure csc_transpose_real
     end interface csc_transpose
 
-    ! Sparse matrix-vector product y = A x for real and complex matrices.
+    !> Sparse matrix-vector product y = A x for real and complex matrices.
     interface csc_matvec
         module procedure csc_matvec_real
         module procedure csc_matvec_complex
     end interface csc_matvec
 
-    ! COO -> CSC. Sums duplicate (row, col) entries and sorts row indices
-    ! ascending within each column. Real and complex value arrays dispatch
-    ! through this generic name.
+    !> COO -> CSC. Sums duplicate (row, col) entries and sorts row indices
+    !> ascending within each column. Real and complex value arrays dispatch
+    !> through this generic name.
     interface csc_from_triplet
         module procedure csc_from_triplet_real
         module procedure csc_from_triplet_complex
     end interface csc_from_triplet
 
-    ! Structural validity check covering both real and complex matrices.
+    !> Structural validity check covering both real and complex matrices.
     interface csc_is_valid
         module procedure csc_is_valid_real
         module procedure csc_is_valid_complex
@@ -374,7 +376,7 @@ contains
         end do
     end subroutine sort_integer_prefix
 
-    ! Build a real CSC matrix from coordinate triplets.
+    !> Build a real CSC matrix from coordinate triplets.
     subroutine csc_from_triplet_real(nrow, ncol, rows, cols, vals, A, status)
         integer,                   intent(in)  :: nrow, ncol
         integer,                   intent(in)  :: rows(:), cols(:)
@@ -497,7 +499,7 @@ contains
         call status_set(status, FORTSPARSE_OK, "")
     end subroutine csc_triplet_plan_apply
 
-    ! Build a complex CSC matrix from coordinate triplets.
+    !> Build a complex CSC matrix from coordinate triplets.
     subroutine csc_from_triplet_complex(nrow, ncol, rows, cols, vals, A, status)
         integer,                   intent(in)  :: nrow, ncol
         integer,                   intent(in)  :: rows(:), cols(:)
@@ -525,7 +527,7 @@ contains
         call status_set(status, FORTSPARSE_OK, "")
     end subroutine csc_from_triplet_complex
 
-    ! Reject malformed triplet input before any allocation.
+    !> Reject malformed triplet input before any allocation.
     subroutine validate_triplet(nrow, ncol, rows, cols, nval, status)
         integer,                   intent(in)  :: nrow, ncol, nval
         integer,                   intent(in)  :: rows(:), cols(:)
@@ -557,9 +559,9 @@ contains
         call status_set(status, FORTSPARSE_OK, "")
     end subroutine validate_triplet
 
-    ! Permutation ordering triplets by (col, row) ascending. Two stable
-    ! counting passes (minor key rows first, major key cols second) leave the
-    ! entries ordered by (col, row).
+    !> Permutation ordering triplets by (col, row) ascending. Two stable
+    !> counting passes (minor key rows first, major key cols second) leave the
+    !> entries ordered by (col, row).
     subroutine column_order(ncol, rows, cols, ntrip, perm)
         integer,              intent(in)  :: ncol, ntrip
         integer,              intent(in)  :: rows(:), cols(:)
@@ -577,7 +579,7 @@ contains
         call counting_sort(perm, tmp, cols, ncol)
     end subroutine column_order
 
-    ! Stable counting sort of perm by key(perm(:)); keys lie in [1, nkey].
+    !> Stable counting sort of perm by key(perm(:)); keys lie in [1, nkey].
     subroutine counting_sort(perm, tmp, key, nkey)
         integer, intent(inout) :: perm(:)
         integer, intent(inout) :: tmp(:)
@@ -607,7 +609,7 @@ contains
         perm = tmp
     end subroutine counting_sort
 
-    ! Compress sorted real triplets, summing duplicate (row, col) pairs.
+    !> Compress sorted real triplets, summing duplicate (row, col) pairs.
     subroutine compress_real(rows, cols, vals, perm, ncol, col_ptr, &
             row_idx, val, nnz)
         integer,  intent(in)  :: rows(:), cols(:), perm(:), ncol
@@ -642,7 +644,7 @@ contains
         call finish_columns(col_ptr, prev_c, ncol, nnz)
     end subroutine compress_real
 
-    ! Compress sorted complex triplets, summing duplicate (row, col) pairs.
+    !> Compress sorted complex triplets, summing duplicate (row, col) pairs.
     subroutine compress_complex(rows, cols, vals, perm, ncol, col_ptr, &
             row_idx, val, nnz)
         integer,     intent(in)  :: rows(:), cols(:), perm(:), ncol
@@ -677,7 +679,7 @@ contains
         call finish_columns(col_ptr, prev_c, ncol, nnz)
     end subroutine compress_complex
 
-    ! Set col_ptr starts for every column opened between prev_c and c.
+    !> Set col_ptr starts for every column opened between prev_c and c.
     subroutine close_columns(col_ptr, prev_c, c, nnz)
         integer, intent(inout) :: col_ptr(:)
         integer, intent(in)    :: prev_c, c, nnz
@@ -688,7 +690,7 @@ contains
         end do
     end subroutine close_columns
 
-    ! Close every remaining column up to ncol with the final pointer.
+    !> Close every remaining column up to ncol with the final pointer.
     subroutine finish_columns(col_ptr, prev_c, ncol, nnz)
         integer, intent(inout) :: col_ptr(:)
         integer, intent(in)    :: prev_c, ncol, nnz
@@ -699,7 +701,7 @@ contains
         end do
     end subroutine finish_columns
 
-    ! Trim a real matrix's storage arrays to the deduplicated length.
+    !> Trim a real matrix's storage arrays to the deduplicated length.
     subroutine shrink_real(A, nnz)
         type(csc_t), intent(inout) :: A
         integer,     intent(in)    :: nnz
@@ -716,7 +718,7 @@ contains
         call move_alloc(vv, A%val)
     end subroutine shrink_real
 
-    ! Trim a complex matrix's storage arrays to the deduplicated length.
+    !> Trim a complex matrix's storage arrays to the deduplicated length.
     subroutine shrink_complex(A, nnz)
         type(csc_z_t), intent(inout) :: A
         integer,       intent(in)    :: nnz
@@ -733,7 +735,7 @@ contains
         call move_alloc(vv, A%val)
     end subroutine shrink_complex
 
-    ! Fill perm with 1, 2, ..., n.
+    !> Fill perm with 1, 2, ..., n.
     pure subroutine iota(perm)
         integer, intent(out) :: perm(:)
         integer              :: i
@@ -743,11 +745,11 @@ contains
         end do
     end subroutine iota
 
-    ! Sparse matvec y = A x for a real CSC matrix. Columns are split into
-    ! nnz-balanced chunks, one per thread; each thread accumulates into a
-    ! private copy of y and the copies are summed row-parallel. Results differ
-    ! from the serial sum by summation-order roundoff only. Small matrices run
-    ! serially (threading cost exceeds the work).
+    !> Sparse matvec y = A x for a real CSC matrix. Columns are split into
+    !> nnz-balanced chunks, one per thread; each thread accumulates into a
+    !> private copy of y and the copies are summed row-parallel. Results differ
+    !> from the serial sum by summation-order roundoff only. Small matrices run
+    !> serially (threading cost exceeds the work).
     function csc_matvec_real(A, x) result(y)
         type(csc_t), intent(in) :: A
         real(dp), intent(in) :: x(:)
@@ -801,7 +803,7 @@ contains
         !$omp end parallel
     end function csc_matvec_real
 
-    ! Sparse matvec y = A x for a complex CSC matrix; see csc_matvec_real.
+    !> Sparse matvec y = A x for a complex CSC matrix; see csc_matvec_real.
     function csc_matvec_complex(A, x) result(y)
         type(csc_z_t), intent(in) :: A
         complex(dp), intent(in) :: x(:)
@@ -855,9 +857,9 @@ contains
         !$omp end parallel
     end function csc_matvec_complex
 
-    ! Threads used for a matvec with nnz stored entries: serial below
-    ! MATVEC_MIN_NNZ, else the OpenMP team size (one thread per
-    ! MATVEC_MIN_NNZ/4 entries at most).
+    !> Threads used for a matvec with nnz stored entries: serial below
+    !> MATVEC_MIN_NNZ, else the OpenMP team size (one thread per
+    !> MATVEC_MIN_NNZ/4 entries at most).
     function matvec_thread_count(nnz) result(nt)
         integer, intent(in) :: nnz
         integer             :: nt
@@ -867,8 +869,8 @@ contains
         if (nnz < MATVEC_MIN_NNZ) nt = 1
     end function matvec_thread_count
 
-    ! Columns jlo:jhi of chunk t of nt, balanced by stored entries (bisection
-    ! on col_ptr). Empty chunks give jlo > jhi.
+    !> Columns jlo:jhi of chunk t of nt, balanced by stored entries (bisection
+    !> on col_ptr). Empty chunks give jlo > jhi.
     subroutine column_chunk(col_ptr, ncol, nnz, t, nt, jlo, jhi)
         integer, intent(in)  :: col_ptr(:), ncol, nnz, t, nt
         integer, intent(out) :: jlo, jhi
@@ -878,8 +880,8 @@ contains
         if (t == nt) jhi = ncol
     end subroutine column_chunk
 
-    ! Smallest column j in [1, ncol+1] whose entries reach position target
-    ! (ncol+1 if none).
+    !> Smallest column j in [1, ncol+1] whose entries reach position target
+    !> (ncol+1 if none).
     pure function first_column_at(col_ptr, ncol, target) result(j)
         integer, intent(in) :: col_ptr(:), ncol, target
         integer             :: j, lo, hi, mid
@@ -897,20 +899,20 @@ contains
         j = lo
     end function first_column_at
 
-    ! Structural validity for a real CSC matrix.
+    !> Structural validity for a real CSC matrix.
     pure logical function csc_is_valid_real(A) result(ok)
         type(csc_t), intent(in) :: A
         ok = csc_structure_ok(A%nrow, A%ncol, A%nnz, A%col_ptr, A%row_idx)
     end function csc_is_valid_real
 
-    ! Structural validity for a complex CSC matrix.
+    !> Structural validity for a complex CSC matrix.
     pure logical function csc_is_valid_complex(A) result(ok)
         type(csc_z_t), intent(in) :: A
         ok = csc_structure_ok(A%nrow, A%ncol, A%nnz, A%col_ptr, A%row_idx)
     end function csc_is_valid_complex
 
-    ! Shared structure check: col_ptr monotone with the canonical endpoints
-    ! and every row index inside [1, nrow].
+    !> Shared structure check: col_ptr monotone with the canonical endpoints
+    !> and every row index inside [1, nrow].
     pure logical function csc_structure_ok(nrow, ncol, nnz, col_ptr, row_idx) &
             result(ok)
         integer, intent(in) :: nrow, ncol, nnz

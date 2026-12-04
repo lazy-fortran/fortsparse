@@ -24,3 +24,46 @@ source-form = "free"
 
 [dependencies]
 fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "c972c6ef4d9dfe516ea23210efb17ce9a24c355f" }
+
+# Plots of the documentation examples
+[dev-dependencies]
+fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "182cdebd05a4596d2faa7286f7be49e709fbe6c4" }
+
+[extra.fdoc]
+project = "fortsparse"
+summary = "Sparse direct and iterative solvers for Fortran"
+project_github = "https://github.com/lazy-fortran/fortsparse"
+license = "MIT"
+src_dir = ["./src"]
+include = ["./include"]
+output_dir = "./build/doc"
+page_dir = "./docs"
+media_dir = "./build/doc-media"
+copy_subdir = ["licenses"]
+front_page = '''
+fortsparse solves sparse linear systems \(A x = b\) in Fortran: LU, Cholesky and
+\(LDL^T\) factorizations behind one interface with interchangeable backends,
+and conjugate gradients with AMG, IC(0) and ILUTP preconditioners.
+
+```fortran
+{!example/first_solve.f90!}
+```
+
+```text
+{!build/doc-media/first_solve.txt!}
+```
+
+- [User guide](|url|/page/user/index.html): installation, assembly, direct and
+  iterative solves, backends
+- [Developer guide](|url|/page/developer/index.html): build, tests, design
+- [API reference](|url|/module/fortsparse.html): modules and procedures
+'''
+md_base_dir = "."
+display = ["public"]
+source = false
+graph = false
+search = true
+md_extensions = ["markdown.extensions.toc"]
+
+[extra.fo.doc]
+examples = ["first_solve", "assembly", "direct_solve", "iterative_solve"]

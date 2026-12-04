@@ -1,6 +1,6 @@
 module fortsparse_ilutp
-    ! Independently written real CSR ILUT with dual dropping and column pivots.
-    ! Mathematical/provenance and payload contracts: docs/ilutp.md.
+    !! Real CSR incomplete LU with dual threshold dropping and column pivoting
+    !! (ILUTP), see docs/user/ilutp.md.
     use fortsparse_kinds, only: dp, i8
     use fortsparse_status, only: fortsparse_status_t, status_set, &
                                  FORTSPARSE_OK, &

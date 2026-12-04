@@ -1,9 +1,9 @@
 module fortsparse_backend
-    ! Abstract sparse-solver backend. A concrete backend retains a
-    ! factorization across solves and maps its native error codes onto the
-    ! fortsparse status codes. The solver holds one of these polymorphically and
-    ! dispatches factor/solve/free through the deferred bindings, so adding a
-    ! backend never touches client code or the solver dispatch logic.
+    !! Abstract sparse-solver backend. A concrete backend retains a
+    !! factorization across solves and maps its native error codes onto the
+    !! fortsparse status codes. The solver holds one of these polymorphically and
+    !! dispatches factor/solve/free through the deferred bindings, so adding a
+    !! backend never touches client code or the solver dispatch logic.
     use fortsparse_kinds, only: dp, i8
     use fortsparse_csc, only: csc_t, csc_z_t
     use fortsparse_memory, only: memory_budget_t, memory_checked_add, memory_checked_mul
@@ -22,34 +22,34 @@ module fortsparse_backend
     public :: sparse_options_t
     public :: sparse_factor_stats_t
 
-    ! Matrix structure hint for a factorization (sparse_options_t%symmetry).
-    ! MUMPS reads only the lower triangle of a supplied full symmetric CSC
-    ! matrix; the native LDL^T needs the full matrix, or one triangle selected
-    ! by sparse_options_t%triangle. GENERAL factors the matrix as given.
-    ! SuperLU factors the full matrix with every hint; a symmetric hint
-    ! selects its symmetric-mode ordering and threshold pivoting.
+    !> Matrix structure hint for a factorization (sparse_options_t%symmetry).
+    !> MUMPS reads only the lower triangle of a supplied full symmetric CSC
+    !> matrix; the native LDL^T needs the full matrix, or one triangle selected
+    !> by sparse_options_t%triangle. GENERAL factors the matrix as given.
+    !> SuperLU factors the full matrix with every hint; a symmetric hint
+    !> selects its symmetric-mode ordering and threshold pivoting.
     integer, parameter, public :: FORTSPARSE_SYM_GENERAL = 0
     integer, parameter, public :: FORTSPARSE_SYM_SPD = 1
     integer, parameter, public :: FORTSPARSE_SYM_INDEFINITE = 2
-    ! Complex only: A = A^H, MUMPS reads the lower triangle (real treats it as
-    ! INDEFINITE). For complex matrices SPD means Hermitian positive definite,
-    ! and INDEFINITE means complex symmetric, A = A^T (not A^H).
+    !> Complex only: A = A^H, MUMPS reads the lower triangle (real treats it as
+    !> INDEFINITE). For complex matrices SPD means Hermitian positive definite,
+    !> and INDEFINITE means complex symmetric, A = A^T (not A^H).
     integer, parameter, public :: FORTSPARSE_SYM_HERMITIAN = 3
 
-    ! Which triangle of a symmetric matrix the caller supplies
-    ! (sparse_options_t%triangle; the uplo of LAPACK). FULL: the whole matrix,
-    ! symmetric to the last bit for the native LDL^T. LOWER or UPPER: only that
-    ! triangle (diagonal included) is read, the other one is ignored; the
-    ! matrix is then symmetric by construction. Requires an SPD, INDEFINITE or
-    ! HERMITIAN structure hint and a real matrix.
+    !> Which triangle of a symmetric matrix the caller supplies
+    !> (sparse_options_t%triangle; the uplo of LAPACK). FULL: the whole matrix,
+    !> symmetric to the last bit for the native LDL^T. LOWER or UPPER: only that
+    !> triangle (diagonal included) is read, the other one is ignored; the
+    !> matrix is then symmetric by construction. Requires an SPD, INDEFINITE or
+    !> HERMITIAN structure hint and a real matrix.
     integer, parameter, public :: FORTSPARSE_TRIANGLE_FULL = 0
     integer, parameter, public :: FORTSPARSE_TRIANGLE_LOWER = 1
     integer, parameter, public :: FORTSPARSE_TRIANGLE_UPPER = 2
 
-    ! Fill-reducing ordering (sparse_options_t%ordering). Native DEFAULT is
-    ! AMD for large patterns that are neither narrow-banded nor fill their own
-    ! envelope, and natural order otherwise; NATURAL keeps the input order.
-    ! stats%ordering_used reports natural order as 0.
+    !> Fill-reducing ordering (sparse_options_t%ordering). Native DEFAULT is
+    !> AMD for large patterns that are neither narrow-banded nor fill their own
+    !> envelope, and natural order otherwise; NATURAL keeps the input order.
+    !> stats%ordering_used reports natural order as 0.
     integer, parameter, public :: FORTSPARSE_ORDER_DEFAULT = 0
     integer, parameter, public :: FORTSPARSE_ORDER_AMD = 1
     integer, parameter, public :: FORTSPARSE_ORDER_ND = 2
@@ -62,27 +62,27 @@ module fortsparse_backend
     integer, parameter, public :: FORTSPARSE_MEMORY_AUTO = 0
     integer, parameter, public :: FORTSPARSE_MEMORY_LOW = 1
 
-    ! Native CPU real/complex GENERAL LU method (sparse_options_t%lu_method). AUTO
-    ! behaves as SCALAR until its thresholds are calibrated; SUPERNODAL is
-    ! the static-structure supernodal LU (docs/lu-supernodal.md).
+    !> Native CPU real/complex GENERAL LU method (sparse_options_t%lu_method). AUTO
+    !> behaves as SCALAR until its thresholds are calibrated; SUPERNODAL is
+    !> the static-structure supernodal LU (src/native/lu-supernodal.md).
     integer, parameter, public :: FORTSPARSE_LU_AUTO = 0
     integer, parameter, public :: FORTSPARSE_LU_SCALAR = 1
     integer, parameter, public :: FORTSPARSE_LU_SUPERNODAL = 2
 
-    ! sparse_factor_stats_t%matching_used.
+    !> sparse_factor_stats_t%matching_used.
     integer, parameter, public :: FORTSPARSE_MATCHING_NONE = 0
     integer, parameter, public :: FORTSPARSE_MATCHING_STRUCTURAL = 1
     integer, parameter, public :: FORTSPARSE_MATCHING_WEIGHTED = 2
 
-    ! Backend tuning, copied from the solver to the backend at every factor.
-    ! Backends that have no use for a field ignore it.
+    !> Backend tuning, copied from the solver to the backend at every factor.
+    !> Backends that have no use for a field ignore it.
     type :: sparse_options_t
         integer :: symmetry = FORTSPARSE_SYM_GENERAL
-        integer :: triangle = FORTSPARSE_TRIANGLE_FULL ! see FORTSPARSE_TRIANGLE_*
+        integer :: triangle = FORTSPARSE_TRIANGLE_FULL !! see FORTSPARSE_TRIANGLE_*
         integer :: ordering = FORTSPARSE_ORDER_DEFAULT
-        logical :: structural_matching = .false. ! native CPU GENERAL, nonzero row matching
-        integer :: nthreads = 0 ! 0: backend default (OMP_NUM_THREADS)
-        integer :: device = -1 ! native: -1 CPU, >=0 explicit CUDA device
+        logical :: structural_matching = .false. !! native CPU GENERAL, nonzero row matching
+        integer :: nthreads = 0 !! 0: backend default (OMP_NUM_THREADS)
+        integer :: device = -1 !! native: -1 CPU, >=0 explicit CUDA device
         logical :: verbose = .false.
         ! Strict native array-payload limits; allocator/runtime/RSS excluded.
         integer(i8) :: host_memory_limit_bytes = 0_i8
@@ -113,32 +113,32 @@ module fortsparse_backend
         logical :: verify_perturbed = .true.
     end type sparse_options_t
 
-    ! Factorization statistics; -1 / -1.0 mark a quantity the backend does not
-    ! report.
+    !> Factorization statistics; -1 / -1.0 mark a quantity the backend does not
+    !> report.
     type :: sparse_factor_stats_t
-        integer :: ldlt_active_threads = 1 ! observed assembly/scatter team
-        integer(i8) :: factor_nnz = -1 ! entries stored in the factors
-        real(dp)    :: factor_mem_mb = -1.0_dp ! peak factorization memory
-        real(dp)    :: flops = -1.0_dp ! factorization operations
-        real(dp)    :: analysis_s = -1.0_dp ! wall time of ordering + symbolic
-        real(dp)    :: factor_s = -1.0_dp ! wall time of the numerical factor
-        integer     :: active_threads = -1 ! actual native factor team size
-        integer     :: active_device = -2 ! -2 unknown; -1 CPU; >=0 CUDA device
-        integer     :: ordering_used = -1 ! actual native ordering option
-        integer(i8) :: device_bytes = -1 ! current explicit native CUDA payload
+        integer :: ldlt_active_threads = 1 !! observed assembly/scatter team
+        integer(i8) :: factor_nnz = -1 !! entries stored in the factors
+        real(dp)    :: factor_mem_mb = -1.0_dp !! peak factorization memory
+        real(dp)    :: flops = -1.0_dp !! factorization operations
+        real(dp)    :: analysis_s = -1.0_dp !! wall time of ordering + symbolic
+        real(dp)    :: factor_s = -1.0_dp !! wall time of the numerical factor
+        integer     :: active_threads = -1 !! actual native factor team size
+        integer     :: active_device = -2 !! -2 unknown; -1 CPU; >=0 CUDA device
+        integer     :: ordering_used = -1 !! actual native ordering option
+        integer(i8) :: device_bytes = -1 !! current explicit native CUDA payload
         integer(i8) :: device_peak_bytes = -1_i8
         integer(i8) :: device_budget_required_bytes = 0_i8
         integer(i8) :: device_budget_available_bytes = 0_i8
-        logical :: strict_device_memory_supported = .false. ! Explicit payload only
-        integer(i8) :: symbolic_nnz = -1 ! unpadded native Cholesky structure
-        integer(i8) :: factor_storage_bytes = -1 ! native numeric factor payload
-        integer(i8) :: workspace_bytes = -1 ! retained native auxiliary payload
-        integer     :: nthreads = -1 ! threads requested
+        logical :: strict_device_memory_supported = .false. !! Explicit payload only
+        integer(i8) :: symbolic_nnz = -1 !! unpadded native Cholesky structure
+        integer(i8) :: factor_storage_bytes = -1 !! native numeric factor payload
+        integer(i8) :: workspace_bytes = -1 !! retained native auxiliary payload
+        integer     :: nthreads = -1 !! threads requested
         integer(i8) :: symbolic_peak_bytes = -1_i8
         integer(i8) :: estimated_peak_bytes = -1_i8
         integer(i8) :: numeric_peak_bytes = -1_i8
         integer(i8) :: ipc_bytes = -1_i8
-        real(dp) :: effective_pivot_tolerance = -1.0_dp ! UMFPACK or native scalar LU
+        real(dp) :: effective_pivot_tolerance = -1.0_dp !! UMFPACK or native scalar LU
         logical :: numeric_started = .false.
         integer(i8) :: host_current_bytes = -1_i8, host_peak_bytes = -1_i8
         integer(i8) :: budget_required_bytes = 0_i8, budget_available_bytes = 0_i8
@@ -146,27 +146,27 @@ module fortsparse_backend
         logical :: compact_memory_used = .false., budget_reduced_threads = .false.
         character(16) :: native_factor_family = ''
         integer :: refinement_steps = 0
-        real(dp) :: backward_error = -1.0_dp ! normwise, see native-refinement.md
+        real(dp) :: backward_error = -1.0_dp !! normwise, see docs/user/refinement.md
         ! max_i |r_i|/(|op(A)||x|+|b|)_i of the final iterate (general adapter).
         real(dp) :: componentwise_backward_error = -1.0_dp
         ! Native LU pivoting report (-1 when not reported). The supernodal
         ! counters describe the supernodal attempt, also after a fallback.
         integer :: perturbed_pivots = -1, block_pivot_swaps = -1
         real(dp) :: pivot_growth = -1.0_dp, min_pivot = -1.0_dp
-        integer :: lu_method_used = -1 ! FORTSPARSE_LU_SCALAR or _SUPERNODAL
+        integer :: lu_method_used = -1 !! FORTSPARSE_LU_SCALAR or _SUPERNODAL
         ! A requested supernodal LU fell back to the scalar LU; the reason is
         ! NONFINITE, PERTURBATION, GROWTH, REFINEMENT, SINGULAR or SOLVE.
         logical :: lu_fallback = .false.
         character(16) :: lu_fallback_reason = ''
-        integer :: matching_used = -1 ! FORTSPARSE_MATCHING_*
+        integer :: matching_used = -1 !! FORTSPARSE_MATCHING_*
         ! max(log10 range of the row scale, of the column scale).
         real(dp) :: scaling_log10_range = -1.0_dp
         ! Sylvester inertia of the last native symmetric/Hermitian factor
-        ! (docs/native-cpu.md). Counts are -1 and inertia_status is
+        ! (docs/user/matrix-classes.md). Counts are -1 and inertia_status is
         ! FORTSPARSE_INERTIA_UNAVAILABLE unless the factor family reports it.
         integer(i8) :: inertia_negative = -1_i8, inertia_zero = -1_i8
         integer(i8) :: inertia_positive = -1_i8, inertia_uncertain = -1_i8
-        integer :: inertia_status = -1 ! FORTSPARSE_INERTIA_*
+        integer :: inertia_status = -1 !! FORTSPARSE_INERTIA_*
         real(dp) :: inertia_min_pivot = -1.0_dp, inertia_tolerance = -1.0_dp
     end type sparse_factor_stats_t
 
@@ -358,8 +358,8 @@ contains
         end do
     end subroutine backend_solve_complex_block_op
 
-    ! Solve for the columns of B one by one. A backend with a native multi-RHS
-    ! solve overrides this.
+    !> Solve for the columns of B one by one. A backend with a native multi-RHS
+    !> solve overrides this.
     subroutine backend_solve_real_block(self, B, X, status)
         class(sparse_backend_t),   intent(inout) :: self
         real(dp), contiguous,      intent(in)    :: B(:, :)
@@ -396,11 +396,11 @@ contains
         end do
     end subroutine backend_solve_complex_block
 
-    ! Context-copy contract. self is a freshly default-initialized backend of
-    ! the dynamic type of src whose options the caller has already set; its
-    ! host_memory_limit_bytes is the destination cap. A backend that can
-    ! deep-copy its retained state overrides this. The default copies no
-    ! factors: self stays unfactored with null handles, so both finalize safely.
+    !> Context-copy contract. self is a freshly default-initialized backend of
+    !> the dynamic type of src whose options the caller has already set; its
+    !> host_memory_limit_bytes is the destination cap. A backend that can
+    !> deep-copy its retained state overrides this. The default copies no
+    !> factors: self stays unfactored with null handles, so both finalize safely.
     subroutine backend_copy_from(self, src, status)
         class(sparse_backend_t), intent(inout) :: self
         class(sparse_backend_t), intent(in) :: src
@@ -415,7 +415,7 @@ contains
             'backend copy: external factors are not copied; destination is unfactored')
     end subroutine backend_copy_from
 
-    ! Default: the backend reports no statistics.
+    !> Default: the backend reports no statistics.
     subroutine backend_factor_stats(self, stats, status)
         class(sparse_backend_t),    intent(inout) :: self
         type(sparse_factor_stats_t), intent(out)  :: stats
@@ -719,11 +719,11 @@ contains
         if (allocated(a%col_ptr)) deallocate (a%col_ptr)
     end subroutine converted_complex
 
-    ! Factor directly from caller-owned 1-based CSC arrays. The default wraps
-    ! the arrays into a csc_t (one copy) and dispatches to factor_real; a
-    ! backend that can stream the arrays into its own storage overrides this to
-    ! skip that copy. The real conversion checks requested extents before
-    ! slicing; the concrete backend validates CSC contents.
+    !> Factor directly from caller-owned 1-based CSC arrays. The default wraps
+    !> the arrays into a csc_t (one copy) and dispatches to factor_real; a
+    !> backend that can stream the arrays into its own storage overrides this to
+    !> skip that copy. The real conversion checks requested extents before
+    !> slicing; the concrete backend validates CSC contents.
     subroutine backend_factor_real_raw(self, nrow, ncol, nz, col_ptr, &
             row_idx, val, refine, status)
         class(sparse_backend_t),   intent(inout) :: self
@@ -769,7 +769,7 @@ contains
         call status_set(status, FORTSPARSE_OK, '')
     end subroutine copy_raw_real
 
-    ! Complex twin of backend_factor_real_raw.
+    !> Complex twin of backend_factor_real_raw.
     subroutine backend_factor_complex_raw(self, nrow, ncol, nz, col_ptr, &
             row_idx, val, refine, status)
         class(sparse_backend_t),   intent(inout) :: self
@@ -790,9 +790,9 @@ contains
         call self%factor_complex(A, refine, status)
     end subroutine backend_factor_complex_raw
 
-    ! Refactor: new values, ideally the same sparsity pattern as the last
-    ! factorization. A backend that can keep its symbolic analysis overrides
-    ! these and sets reused = .true. when it did; the default is a full factor.
+    !> Refactor: new values, ideally the same sparsity pattern as the last
+    !> factorization. A backend that can keep its symbolic analysis overrides
+    !> these and sets reused = .true. when it did; the default is a full factor.
     subroutine backend_refactor_real(self, A, refine, status, reused)
         class(sparse_backend_t),   intent(inout) :: self
         type(csc_t),               intent(in)    :: A

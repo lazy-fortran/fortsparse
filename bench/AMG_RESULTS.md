@@ -182,4 +182,4 @@ and `evidence.tar.gz`. The analysis command is
 Pilot 3355200/node8 and final validation 3355287/node4 are separate from
 the timing series. Six CTests passed with `-fcheck=all -fbacktrace`,
 and fpm passed both new test targets with `-fopenmp -fcheck=all`.
-See [API contracts](../docs/amg.md) for the test names and limitations.
+See [API contracts](../docs/user/amg.md) for the test names and limitations.

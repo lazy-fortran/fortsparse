@@ -1,5 +1,6 @@
 module fortsparse_memory
-    ! Payload accounting only: allocator/runtime overhead and RSS are separate.
+    !! Memory plans of the native solvers. Counts array payload, not allocator
+    !! overhead or resident memory.
     use fortsparse_kinds, only: i8
     use fortsparse_csc, only: csc_t
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
@@ -28,7 +29,7 @@ module fortsparse_memory
     end type sparse_memory_plan_t
 
     type :: memory_budget_t
-        integer(i8) :: limit = 0_i8 ! Zero means unlimited.
+        integer(i8) :: limit = 0_i8 !! Zero means unlimited.
         integer(i8) :: current = 0_i8, peak = 0_i8
         integer(i8) :: failed_required = 0_i8, failed_available = 0_i8
     contains

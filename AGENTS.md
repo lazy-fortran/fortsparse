@@ -1,7 +1,7 @@
 # Contributor guidance
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md), [the user guide](docs/user-guide.md)
-and [implementation status](docs/status.md) before changing the library.
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [the user guide](docs/user/index.md)
+and [verification](docs/developer/verification.md) before changing the library.
 
 - Keep the backend abstraction, matrix-class contracts and status codes.
 - Generate project-owned pointwise mathematics through `gen/`; keep CPU and
