@@ -2,134 +2,61 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24223525.svg)](https://doi.org/10.5281/zenodo.24223525)
 
-A sparse direct solver library for Fortran with interchangeable backends. It
-solves square real or complex double-precision systems `A x = b` through one API:
-factor a matrix once, solve any number of right-hand sides, then free it. The
-backend is an integer tag on the solver object, so switching it does not change
-the calling code.
+Sparse linear solvers for Fortran: LU, Cholesky and LDLᵀ factorizations behind
+one interface with interchangeable backends (native, SuperLU, MUMPS, UMFPACK,
+CUDA), and conjugate gradients with AMG, IC(0) and ILUTP preconditioners.
 
-Status: experimental research software; interfaces may change.
-[Implementation status](docs/status.md) lists the independent checks and
-unsupported paths.
+**Documentation: <https://lazy-fortran.github.io/fortsparse/>**
 
-## Features
+## Installation
 
-- One API over several factorization backends: SuperLU (in process), MUMPS
-  (optional, in process), UMFPACK (in a separate GPL helper process) and a
-  project-owned native backend.
-- Native CPU factorizations: real symmetric positive-definite (SPD) Cholesky,
-  complex Hermitian positive-definite (HPD) Cholesky, real and
-  complex general LU, and pivoted symmetric/Hermitian indefinite LDL^T/LDL^H.
-  Approximate minimum degree (AMD) and nested-dissection (ND, a Fortran port
-  of METIS 5.2.1 with the same orderings) fill-reducing orderings, OpenMP, and
-  optional CUDA for real SPD. Default ordering depends on the matrix class and
-  resource settings; see
-  [native matrix classes](docs/native-cpu.md).
-- Real and complex compressed sparse column (CSC) matrices (`csc_t`, `csc_z_t`),
-  built from 1-based coordinate (COO) triplets; block solves, transpose/adjoint solves and same-pattern refactorization.
-- Implicit tangent and adjoint derivatives of real and complex solves
-  (`sparse_solve_jvp`, `sparse_solve_vjp`) that reuse retained factors.
-- Host and device memory limits and a low-memory mode for the native solvers.
-- Smoothed-aggregation algebraic multigrid (AMG), compressed sparse row (CSR)
-  smoothers and an incomplete LU preconditioner with thresholding and pivoting
-  (ILUTP).
-- A small C/C++ API for native general LU, and an optional FreeFem plugin.
-
-## Building
-
-CMake is the main build. It needs Fortran 2018 and C compilers, CMake 3.22 or
-newer, and Ninja for the commands below. It fetches
-[fortnum](https://github.com/lazy-fortran/fortnum), which provides all BLAS and
-LAPACK routines. SuperLU and the SuiteSparse/UMFPACK chain are fetched and built
-only with `FORTSPARSE_ENABLE_SUPERLU=ON` and `FORTSPARSE_ENABLE_UMFPACK_IPC=ON`.
-
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel 4
-ctest --test-dir build --output-on-failure
+```toml
+[dependencies]
+fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", tag = "v0.1.0" }
 ```
 
-The `fpm.toml` builds the native CPU library only, on fortnum's BLAS and
-LAPACK. The compiler must pass the self-assignment lifetime probe;
-CMake runs this check during configuration. For fpm:
+CMake builds with the optional backends are described in the
+[user guide](https://lazy-fortran.github.io/fortsparse/page/user/index.html).
 
-```sh
-fpm build
-fpm test --target test_fortsparse_compiler_self_assignment
-fpm test --target test_fortsparse_native_only
-```
-
-Build options (MUMPS, CUDA, SuiteSparse AMD, system dependencies, the UMFPACK
-helper) and how to link fortsparse from another CMake project are described in
-[docs/building.md](docs/building.md).
-
-## Usage
+## Example
 
 ```fortran
-use fortsparse
-type(csc_t)               :: A
-type(sparse_solver_t)     :: solver
-type(fortsparse_status_t) :: status
-real(dp) :: b(n), x(n)
+program first_solve
+    use fortsparse, only: dp, csc_t, sparse_solver_t, fortsparse_status_t, &
+        csc_from_triplet, sparse_factor, sparse_solve, sparse_free, status_ok, &
+        FORTSPARSE_SYM_SPD
+    implicit none
+    type(csc_t) :: a
+    type(sparse_solver_t) :: solver
+    type(fortsparse_status_t) :: status
+    real(dp) :: x(3)
 
-! Build A from COO triplets; row and column indices are 1-based.
-call csc_from_triplet(n, n, rows, cols, vals, A, status)
+    ! A = [4 1 0; 1 3 1; 0 1 2] from (row, column, value) triplets
+    call csc_from_triplet(3, 3, [1, 2, 1, 2, 3, 2, 3], [1, 1, 2, 2, 2, 3, 3], &
+        [4.0_dp, 1.0_dp, 1.0_dp, 3.0_dp, 1.0_dp, 1.0_dp, 2.0_dp], a, status)
+    if (.not. status_ok(status)) error stop "invalid matrix"
 
-! Optional: choose a backend (default FORTSPARSE_BACKEND_NATIVE).
-solver%backend_id = FORTSPARSE_BACKEND_NATIVE
-solver%options%symmetry = FORTSPARSE_SYM_SPD
-
-! Factor once, solve any number of right-hand sides, then free.
-call sparse_factor(solver, A, status)
-call sparse_solve(solver, b, x, status)
-call sparse_free(solver)
+    solver%options%symmetry = FORTSPARSE_SYM_SPD
+    call sparse_factor(solver, a, status)
+    if (.not. status_ok(status)) error stop "factorization failed"
+    call sparse_solve(solver, [6.0_dp, 10.0_dp, 8.0_dp], x, status)
+    if (.not. status_ok(status)) error stop "solve failed"
+    print '(a, 3f8.4)', "x =", x
+    call sparse_free(solver)
+end program first_solve
 ```
 
-Check `status%code` against `FORTSPARSE_OK` after each call that accepts a
-status argument. `sparse_solve_once(A, b, x, status)` factors, solves and frees
-in one call. Complex systems use `csc_z_t` with the same calls.
+```text
+x =  1.0000  2.0000  3.0000
+```
 
-The native backend is the default. `FORTSPARSE_BACKEND_AUTO` uses MUMPS for
-large matrices when it is built, SuperLU for smaller ones, and the native
-backend when neither is available.
+The program is [example/first_solve.f90](example/first_solve.f90). Run it with
+`fpm run --example first_solve`.
 
-The [user guide](docs/user-guide.md) gives a complete first program and
-explains status handling, factor ownership and derivative calls.
+## Citation and licence
 
-## Documentation
-
-- [User guide](docs/user-guide.md), [module overview](docs/modules.md),
-  [implementation status](docs/status.md)
-
-- [Building and linking](docs/building.md)
-- [Backends, selection and benchmarks](docs/backends.md)
-- [Design: backend abstraction, CSC format, UMFPACK IPC](docs/design.md)
-- [Native CPU matrix classes](docs/native-cpu.md),
-  [memory limits](docs/memory.md), [precision and adaptive storage](docs/precision.md)
-- [AMG and smoothers](docs/amg.md), [ILUTP preconditioner](docs/ilutp.md),
-  [preconditioned conjugate gradients](docs/pcg.md)
-- [Native C/C++ API](docs/native-c-api.md),
-  [FreeFem plugin](plugins/freefem/README.md)
-- [Licensing of the optional backends](docs/licensing.md)
-- [Contributing](CONTRIBUTING.md): checks and pull requests
-
-## Related projects
-
-- [fortnum](https://github.com/lazy-fortran/fortnum): numerical library used for
-  Krylov methods and precision policies.
-
-## Citation
-
-Cite fortsparse through its Zenodo record,
-[doi:10.5281/zenodo.24223525](https://doi.org/10.5281/zenodo.24223525), which
-always resolves to the latest release; release 0.1.0 is
-[doi:10.5281/zenodo.24223526](https://doi.org/10.5281/zenodo.24223526).
-
-Use [CITATION.cff](CITATION.cff) to cite the software version used in your work.
-
-## License
-
-MIT (see [LICENSE](LICENSE)). The UMFPACK helper is a separate GPL executable
-reached over shared memory, and the
-optional MUMPS backend links CeCILL-C code; see
-[docs/licensing.md](docs/licensing.md).
+Cite the Zenodo record [doi:10.5281/zenodo.24223525](https://doi.org/10.5281/zenodo.24223525)
+or [CITATION.cff](CITATION.cff). fortsparse is MIT licensed ([LICENSE](LICENSE)).
+The optional UMFPACK helper is GPL and MUMPS is CeCILL-C
+([licensing](https://lazy-fortran.github.io/fortsparse/page/user/licensing.html)).
+Changes follow [CONTRIBUTING.md](CONTRIBUTING.md).

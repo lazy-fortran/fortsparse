@@ -1,14 +1,8 @@
-# fortsparse design
-
-This document covers the backend abstraction, compressed sparse column (CSC)
-storage, the shared-memory interprocess communication (IPC) protocol behind the
-UMFPACK helper, and the MIT/GPL process boundary.
+---
+title: Design
+---
 
 ## Backend abstraction
-
-One public API, many factorization backends. The solver type holds the backend
-polymorphically and dispatches through deferred bindings. Adding a backend
-requires a factory entry; client calls remain the same.
 
 `sparse_backend_t` (in `fortsparse_backend`) is an abstract type with deferred
 bindings for real and complex factorization, solves and in-place solves,
@@ -21,7 +15,7 @@ access to a backend-owned work vector, and factor release. Its core calls are:
 - `free(self)` to release the factors.
 
 Concrete backends can also override refactorization, block and transpose solves,
-copying and factor statistics; default bindings provide the supported fallbacks.
+copying and factor statistics. Default bindings provide the supported fallbacks.
 
 A concrete backend retains its factorization across solves and maps its native
 error codes onto the `fortsparse_status` codes. The status codes include
@@ -31,7 +25,7 @@ error codes onto the `fortsparse_status` codes. The status codes include
 
 `sparse_solver_t` (in `fortsparse_solver`) carries the `backend_id` selection,
 the `refine` and `factored` flags, a `sparse_options_t` options object and the
-allocated concrete backend. The [native matrix-class guide](native-cpu.md)
+allocated concrete backend. The [native matrix-class guide](../user/matrix-classes.html)
 describes supported copy operations and factor ownership.
 
 The default is `FORTSPARSE_BACKEND_DEFAULT = FORTSPARSE_BACKEND_NATIVE = 4`.
@@ -40,9 +34,9 @@ least 40000 stored entries when MUMPS is configured and its runtime is ready
 (with ZMUMPS for complex matrices). It otherwise uses
 `FORTSPARSE_BACKEND_SUPERLU = 1` when available. Without SuperLU it uses ready
 MUMPS, or `FORTSPARSE_BACKEND_NATIVE = 4` when neither external backend is
-available. See [backend selection](backends.md) for the configured-build and
+available. See [backend selection](../user/backends.html) for the configured-build and
 runtime requirements.
-`FORTSPARSE_BACKEND_UMFPACK_IPC = 2` selects the out-of-process helper. KLU and PARDISO ids are reserved.
+`FORTSPARSE_BACKEND_UMFPACK_IPC = 2` selects the out-of-process helper.
 
 `sparse_factor` selects the concrete backend for `backend_id` through a
 `select case` factory, applies its options and dispatches to
@@ -56,7 +50,7 @@ factor, solve, free for a single right-hand side.
 
 1. Write a module under `src/<name>/` with a type that extends
    `sparse_backend_t` and implements its deferred bindings. Hold the retained
-   factorization in the type; map the library's native status onto the
+   factorization in the type. Map the library's native status onto the
    `fortsparse_status` codes.
 2. Add a public `FORTSPARSE_BACKEND_<NAME>` id in `fortsparse_solver`.
 3. Add the `case` to the `ensure_backend` factory that allocates the new type.
@@ -64,9 +58,9 @@ factor, solve, free for a single right-hand side.
    Fortran plus permissive C, into `fpm.toml`.
 5. Add solver tests under `test/solver/` that select the new id.
 
-SuperLU runs in-process; UMFPACK stays out-of-process behind the IPC boundary.
-Optional MUMPS has separate licensing requirements; see the
-[licensing guide](licensing.md).
+SuperLU runs in-process. UMFPACK stays out-of-process behind the IPC boundary.
+Optional MUMPS has separate licensing requirements. See the
+[licensing guide](../user/licensing.html).
 
 ## CSC format
 
@@ -93,8 +87,7 @@ matrix-vector product used by the tests to verify residuals.
 ## Shared-memory IPC protocol
 
 The UMFPACK backend runs the GPL solver in a separate process and drives it
-over shared memory. The design target is highest performance across Linux,
-macOS, and Windows: named shared memory carries the bulk data with zero copies
+over shared memory on Linux, macOS and Windows. Named shared memory carries the bulk data with zero copies
 over a wire, and two named semaphores act as a request/done doorbell. No matrix
 or vector is ever serialized over a pipe or socket. The C primitives live in
 `src/ipc/fsparse_ipc.c` (MIT) behind three `#ifdef` branches, `__linux__`,
@@ -113,7 +106,7 @@ or vector is ever serialized over a pipe or socket. The C primitives live in
   Windows.
 - **Spawn.** `posix_spawn` on POSIX, `CreateProcessA` on Windows. The parent
   passes the shared-memory name, the two semaphore names, and the byte size as
-  argv; on shutdown it terminates and reaps the child.
+  argv. On shutdown it terminates and reaps the child.
 
 ### Mapping layout
 
@@ -143,7 +136,7 @@ typedef struct fsparse_shm_header {
 } fsparse_shm_header;
 ```
 
-Indices are stored 0-based to match UMFPACK's `int64` CSC convention; the
+Indices are stored 0-based to match UMFPACK's `int64` CSC convention. The
 Fortran side converts its 1-based `col_ptr`/`row_idx` once while writing them
 into the mapping. Complex data is split: real parts at the `*_ax`/`*_b`/`*_x`
 offsets, imaginary parts at the matching `*_az`/`*_bz`/`*_xz` offsets, which is
@@ -159,7 +152,7 @@ The opcodes are `FACTOR_REAL`, `FACTOR_COMPLEX`, `SOLVE_REAL`, `SOLVE_COMPLEX`,
 `FREE`, `SHUTDOWN`. The library:
 
 1. sizes the mapping (header, `colptr(n+1)`, `rowidx(nnz)`, values, the
-   right-hand side, the solution; the complex layout adds the imaginary
+   right-hand side, the solution. The complex layout adds the imaginary
    arrays),
 2. starts the session with `fsparse_ipc_start`, which creates the mapping and
    semaphores and spawns the helper,
@@ -180,32 +173,27 @@ unlinks, closes, and reaps.
 `fortsparse_umfpack_ipc` checks the `FORTSPARSE_UMFPACK_HELPER` environment
 variable first, then looks for `fortsparse_umfpack_helper` beside the running
 executable and in `PATH`, in that order. When no helper is found, it returns
-`FORTSPARSE_BACKEND_UNAVAILABLE` with a clear message. That is the expected,
-testable state under the fpm/fo build, which builds no helper. It is real
-behavior, not a stub: a client that selects the UMFPACK backend without a
-helper gets a clean status, never a crash.
+`FORTSPARSE_BACKEND_UNAVAILABLE` with a clear message. The fpm build has no helper and returns this status.
 
 ## The MIT/GPL boundary
 
-The split is structural, enforced by what each build sees, not by convention.
-
 - The library target, `libfortsparse`, contains no UMFPACK source, includes no
   `umfpack.h`, and links no `-lumfpack`. Its in-process dependencies are
-  described in the [licensing guide](licensing.md).
+  described in the [licensing guide](../user/licensing.html).
 - UMFPACK is used only from `fortsparse_umfpack_helper`, a separate standalone
   executable that links UMFPACK. It is the only file that includes `umfpack.h`.
 - The two sides communicate only across the process boundary, over shared
   memory and named semaphores. `include/fsparse_proto.h`, shared by both, is
-  pure data layout and opcodes; it carries no algorithm and no UMFPACK or
+  pure data layout and opcodes. It carries no algorithm and no UMFPACK or
   SuperLU symbol, so including it imposes no license obligation.
 
-The structure makes the separation hard to break by accident:
+The build layout keeps the separation:
 
 - fpm and fo see only `src/`. The helper lives under `helper/`, outside any
   fpm source directory, so the fpm/fo build never compiles it and the library
   it produces is pure MIT plus BSD.
 - CMake builds two distinct targets. The `fortsparse` library links
-  `SuperLU::SuperLU` and `Threads::Threads`; the `fortsparse_umfpack_helper`
+  `SuperLU::SuperLU` and `Threads::Threads`. The `fortsparse_umfpack_helper`
   executable links `UMFPACK::UMFPACK`. No CMake edge links UMFPACK into the
   library. Test executables link `fortsparse` only.
 
@@ -217,13 +205,11 @@ binary is the user's explicit choice.
 ### Verifying the boundary
 
 `ldd` and `nm` on `libfortsparse` and on the test binaries must show no UMFPACK
-symbol; the helper binary must show UMFPACK. If `libfortsparse` links UMFPACK,
+symbol. The helper binary must show UMFPACK. If `libfortsparse` links UMFPACK,
 the build is wrong.
 
 ## Scope
 
-The [implementation status](status.md) distinguishes tested numerical paths
-from experimental options. Solve derivatives follow the implicit equation
-contract in the public API. Enzyme is optional tooling, not a production
-dependency. Reserved backend identifiers and dormant build switches do not
-imply implemented capabilities.
+Solve derivatives follow the implicit equation of the solve. Enzyme is
+optional tooling, not a dependency. [Verification](verification.html) lists
+the tested paths.

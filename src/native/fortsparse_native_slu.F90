@@ -1,5 +1,5 @@
 module fortsparse_native_slu
-    ! Static-structure supernodal LU (docs/lu-supernodal.md), real values and,
+    ! Static-structure supernodal LU (src/native/lu-supernodal.md), real values and,
     ! through the submodules fortsparse_native_slu_z_factor/_z_solve, complex
     ! values. analyze fixes the value type: a factor analyzed with complex
     ! values owns complex panels and scratch (16-byte entries in every ledger

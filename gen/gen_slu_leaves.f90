@@ -1,7 +1,7 @@
 program gen_slu_leaves
     ! Authoritative scalar mathematics of the static-structure supernodal LU.
     ! Value leaves only: derivatives differentiate the solve equation, never
-    ! the factorization (docs/lu-supernodal.md, section 8). The indexed
+    ! the factorization (src/native/lu-supernodal.md, section 8). The indexed
     ! diagonal-block, triangular, Schur and solve schedules are retained in
     ! gen/slu_schedule.f90.inc and call only these leaves. The complex twin
     ! (fortsparse_slu_z_leaves) emits the same three definitions in Cartesian

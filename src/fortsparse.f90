@@ -1,7 +1,21 @@
 module fortsparse
-    ! Umbrella module. Clients do `use fortsparse` to reach the full public
-    ! surface: kinds, status, version, CSC types and builders, and the
-    ! backend-pluggable solver API.
+    !! Public interface of fortsparse. `use fortsparse` reaches everything below.
+    !!
+    !! | Module | Content |
+    !! | --- | --- |
+    !! | [[fortsparse_kinds]] | real and integer kinds `dp`, `sp`, `i4`, `i8` |
+    !! | [[fortsparse_status]] | `fortsparse_status_t` and status codes |
+    !! | [[fortsparse_csc]] | `csc_t`, `csc_z_t`, assembly from triplets, matrix-vector product |
+    !! | [[fortsparse_solver]] | `sparse_solver_t`, factor, solve, refactor, derivatives |
+    !! | [[fortsparse_backend]] | `sparse_options_t`, `sparse_factor_stats_t` and option constants |
+    !! | [[fortsparse_memory]] | `sparse_memory_plan_t` |
+    !! | [[fortsparse_inertia]] | inertia reliability codes |
+    !! | [[fortsparse_mixed_lu]] | LU with single-precision factor storage |
+    !! | [[fortsparse_ilutp]] | incomplete LU with thresholds and pivoting |
+    !! | [[fortsparse_csr]] | `csr_t` |
+    !! | [[fortsparse_pcg]] | preconditioned conjugate gradients |
+    !! | [[fortsparse_amg]], [[fortsparse_smoothers]] | algebraic multigrid and smoothers |
+    !! | [[fortsparse_ams]] | auxiliary-space Maxwell preconditioner |
     use fortsparse_kinds, only: dp, sp, i4, i8
     use fortsparse_status, only: fortsparse_status_t, status_ok, status_set, &
         FORTSPARSE_OK, FORTSPARSE_SINGULAR, FORTSPARSE_INVALID_MATRIX, &

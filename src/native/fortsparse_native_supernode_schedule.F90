@@ -2,7 +2,7 @@ module fortsparse_native_supernode_schedule
     ! Structural supernode partition, row structure and the OpenMP update
     ! schedule. Graph topology and ledger charging only: no numerical values.
     ! The SPD panels use it today; the static-structure LU reuses the same
-    ! partition, maps and task groups (docs/lu-supernodal.md, section 3).
+    ! partition, maps and task groups (src/native/lu-supernodal.md, section 3).
     use fortsparse_kinds, only: dp, i8
     use fortsparse_memory, only: memory_budget_t, memory_checked_add, memory_checked_mul
     use fortsparse_status, only: fortsparse_status_t, status_set, FORTSPARSE_OK, &

@@ -1,16 +1,11 @@
 module fortsparse_solver
-    ! Public, backend-pluggable sparse direct solver API.
-    !
-    ! A client factors a matrix once, solves any number of right-hand sides
-    ! reusing that factorization, then frees it. The backend is selected by an
-    ! integer tag on the solver. The default is the project-owned native
-    ! backend. FORTSPARSE_BACKEND_AUTO picks SuperLU (BSD) or, for large
-    ! matrices with a ready MUMPS runtime, MUMPS per factorization
-    ! (sparse_auto_backend); UMFPACK runs out-of-process through a separate
-    ! GPL helper and is reached by selecting FORTSPARSE_BACKEND_UMFPACK_IPC.
-    ! Selecting an unbuilt or unknown backend
-    ! yields a documented
-    ! FORTSPARSE_BACKEND_UNAVAILABLE status rather than a crash.
+    !! Sparse direct solver with interchangeable backends.
+    !!
+    !! Factor a matrix once with [[sparse_factor]], solve any number of
+    !! right-hand sides with [[sparse_solve]], then release the factors with
+    !! [[sparse_free]]. `sparse_solver_t%backend_id` selects the backend, the
+    !! native one by default. A backend that was not built returns
+    !! `FORTSPARSE_BACKEND_UNAVAILABLE`.
     use, intrinsic :: iso_c_binding, only: c_loc, c_associated
     use fortsparse_kinds, only: dp, i8
     use fortsparse_compiler, only: require_safe_self_assignment
@@ -49,27 +44,28 @@ module fortsparse_solver
     implicit none
     private
 
-    ! Backend identifiers. FORTSPARSE_BACKEND_DEFAULT below names the default
-    ! in-process backend; the UMFPACK_IPC id selects the out-of-process GPL
-    ! helper. KLU and PARDISO are reserved for later releases.
+    !> SuperLU, in process.
     integer, parameter, public :: FORTSPARSE_BACKEND_SUPERLU = 1
+    !> UMFPACK in a separate GPL helper process.
     integer, parameter, public :: FORTSPARSE_BACKEND_UMFPACK_IPC = 2
-    ! In-process threaded MUMPS: Cholesky/LDL^T/LU, nested dissection, block
-    ! solves (present only when built with FORTSPARSE_ENABLE_MUMPS).
+    !> In-process threaded MUMPS: Cholesky/LDL^T/LU, nested dissection, block
+    !> solves (present only when built with FORTSPARSE_ENABLE_MUMPS).
     integer, parameter, public :: FORTSPARSE_BACKEND_MUMPS = 3
+    !> Native factorizations of this library.
     integer, parameter, public :: FORTSPARSE_BACKEND_NATIVE = 4
+    !> Serial simplicial native factorization, for comparisons.
     integer, parameter, public :: FORTSPARSE_BACKEND_NATIVE_REFERENCE = 5
-    ! Explicit approximate inverse; excluded from AUTO and exact derivatives.
+    !> Explicit approximate inverse; excluded from AUTO and exact derivatives.
     integer, parameter, public :: FORTSPARSE_BACKEND_SUPERLU_ILU = 6
-    ! Per-matrix choice between the in-process backends at factor time
-    ! (sparse_auto_backend).
+    !> Per-matrix choice between the in-process backends at factor time
+    !> (sparse_auto_backend).
     integer, parameter, public :: FORTSPARSE_BACKEND_AUTO = 0
-    ! Default of sparse_solver_t%backend_id and hence of sparse_solve_once.
+    !> Default of sparse_solver_t%backend_id and hence of sparse_solve_once.
     integer, parameter, public :: FORTSPARSE_BACKEND_DEFAULT = &
         FORTSPARSE_BACKEND_NATIVE
 
-    ! Fewest stored entries for which AUTO factors with MUMPS (measured
-    ! crossover of factor + solve wall time; README, "Backend selection").
+    !> Fewest stored entries for which AUTO factors with MUMPS (measured
+    !> crossover of factor + solve wall time, docs/user/performance.md).
     integer, parameter :: AUTO_MUMPS_MIN_NNZ = 40000
     ! Backends AUTO may choose; MPI readiness is checked at factor time.
 #ifdef FORTSPARSE_HAVE_MUMPS
@@ -98,10 +94,10 @@ module fortsparse_solver
     public :: FORTSPARSE_ORDER_DEFAULT, FORTSPARSE_ORDER_AMD, FORTSPARSE_ORDER_ND, &
         FORTSPARSE_ORDER_NATURAL
 
-    ! Solver handle. Holds backend selection, refinement toggle, the factored
-    ! flag, and the polymorphic backend that owns the retained factorization.
-    ! Assignment dst = src is a deep copy (sparse_copy); since it cannot
-    ! return a status, a failed copy leaves dst a valid unfactored context.
+    !> Solver handle. Holds backend selection, refinement toggle, the factored
+    !> flag, and the polymorphic backend that owns the retained factorization.
+    !> Assignment dst = src is a deep copy (sparse_copy); since it cannot
+    !> return a status, a failed copy leaves dst a valid unfactored context.
     type, public :: sparse_solver_t
         integer :: backend_id = FORTSPARSE_BACKEND_DEFAULT
         logical :: refine = .false.
@@ -132,12 +128,12 @@ module fortsparse_solver
     public :: sparse_inertia
     public :: sparse_auto_backend
 
-    ! Refactor after the matrix values changed. When the sparsity pattern (and
-    ! the symmetry and ordering options) equal those of the last factorization
-    ! and the backend supports it (MUMPS), the symbolic analysis is kept and
-    ! only the numerical factorization is redone; otherwise this is a full
-    ! sparse_factor. The optional reused is .true. when the analysis was kept.
-    ! A numerical failure (singular) leaves the solver unfactored.
+    !> Refactor after the matrix values changed. When the sparsity pattern (and
+    !> the symmetry and ordering options) equal those of the last factorization
+    !> and the backend supports it (MUMPS), the symbolic analysis is kept and
+    !> only the numerical factorization is redone; otherwise this is a full
+    !> sparse_factor. The optional reused is .true. when the analysis was kept.
+    !> A numerical failure (singular) leaves the solver unfactored.
     interface sparse_refactor
         module procedure sparse_refactor_real
         module procedure sparse_refactor_complex
@@ -145,11 +141,11 @@ module fortsparse_solver
         module procedure sparse_refactor_complex_raw
     end interface sparse_refactor
 
-    ! Factor a real or complex matrix into the solver handle. The csc_t forms
-    ! take an assembled matrix; the raw forms take caller-owned 1-based CSC
-    ! arrays directly, which lets a backend stream them into its own storage
-    ! without an intermediate csc_t copy: for a large system that copy is the
-    ! caller's peak-memory overhead.
+    !> Factor a real or complex matrix into the solver handle. The csc_t forms
+    !> take an assembled matrix; the raw forms take caller-owned 1-based CSC
+    !> arrays directly, which lets a backend stream them into its own storage
+    !> without an intermediate csc_t copy: for a large system that copy is the
+    !> caller's peak-memory overhead.
     interface sparse_factor
         module procedure sparse_factor_real
         module procedure sparse_factor_complex
@@ -157,9 +153,9 @@ module fortsparse_solver
         module procedure sparse_factor_complex_raw
     end interface sparse_factor
 
-    ! Solve A x = b reusing the factorization; real or complex vectors. The
-    ! two-vector forms write the solution to x; the in-place forms return it in
-    ! b, sparing the caller a temporary and a copy in a tight solve loop.
+    !> Solve A x = b reusing the factorization; real or complex vectors. The
+    !> two-vector forms write the solution to x; the in-place forms return it in
+    !> b, sparing the caller a temporary and a copy in a tight solve loop.
     interface sparse_solve
         module procedure sparse_solve_real
         module procedure sparse_solve_complex
@@ -167,31 +163,39 @@ module fortsparse_solver
         module procedure sparse_solve_complex_inplace
     end interface sparse_solve
 
-    ! Convenience: factor, solve one RHS, and free in a single call.
+    !> Solve A X = B for all columns of B(n, nrhs), reusing the factorization.
     interface sparse_solve_block
         module procedure sparse_solve_block_real
         module procedure sparse_solve_block_complex
     end interface sparse_solve_block
 
+    !> Solve with A, A^T or A^H for operation FORTSPARSE_OP_NORMAL,
+    !> FORTSPARSE_OP_TRANSPOSE or FORTSPARSE_OP_ADJOINT.
     interface sparse_solve_op
         module procedure sparse_solve_real_op
         module procedure sparse_solve_complex_op
     end interface sparse_solve_op
+    !> Block form of [[sparse_solve_op]].
     interface sparse_solve_block_op
         module procedure sparse_solve_real_block_op
         module procedure sparse_solve_complex_block_op
     end interface sparse_solve_block_op
 
+    !> Factor, solve one right-hand side and free in a single call.
     interface sparse_solve_once
         module procedure sparse_solve_once_real
         module procedure sparse_solve_once_complex
     end interface sparse_solve_once
 
+    !> Tangent of the solution: solves A x_dot = b_dot - A_dot x with the
+    !> retained factors.
     interface sparse_solve_jvp
         module procedure sparse_solve_jvp_real
         module procedure sparse_solve_jvp_complex
     end interface sparse_solve_jvp
 
+    !> Adjoint of the solution: solves A^T b_bar = x_bar (A^H for complex) and
+    !> returns A_bar(i,j) = -b_bar(i) x(j) on the stored entries of A.
     interface sparse_solve_vjp
         module procedure sparse_solve_vjp_real
         module procedure sparse_solve_vjp_complex
@@ -362,7 +366,7 @@ contains
         end if
     end subroutine sparse_analyze
 
-    ! Factor a real matrix. Ensures the concrete backend, then dispatches.
+    !> Factor a real matrix. Ensures the concrete backend, then dispatches.
     subroutine sparse_factor_real(solver, A, status)
         type(sparse_solver_t),     intent(inout) :: solver
         type(csc_t),               intent(in)    :: A
@@ -379,7 +383,7 @@ contains
         solver%factored = status_ok(status)
     end subroutine sparse_factor_real
 
-    ! Factor a complex matrix. Ensures the concrete backend, then dispatches.
+    !> Factor a complex matrix. Ensures the concrete backend, then dispatches.
     subroutine sparse_factor_complex(solver, A, status)
         type(sparse_solver_t),     intent(inout) :: solver
         type(csc_z_t),             intent(in)    :: A
@@ -395,8 +399,8 @@ contains
         solver%factored = status_ok(status)
     end subroutine sparse_factor_complex
 
-    ! Factor a real matrix given as raw 1-based CSC arrays: col_ptr(ncol+1),
-    ! row_idx(nz), val(nz).
+    !> Factor a real matrix given as raw 1-based CSC arrays: col_ptr(ncol+1),
+    !> row_idx(nz), val(nz).
     subroutine sparse_factor_real_raw(solver, nrow, ncol, nz, col_ptr, &
             row_idx, val, status)
         type(sparse_solver_t),     intent(inout) :: solver
@@ -418,7 +422,7 @@ contains
         solver%factored = status_ok(status)
     end subroutine sparse_factor_real_raw
 
-    ! Factor a complex matrix given as raw 1-based CSC arrays.
+    !> Factor a complex matrix given as raw 1-based CSC arrays.
     subroutine sparse_factor_complex_raw(solver, nrow, ncol, nz, col_ptr, &
             row_idx, val, status)
         type(sparse_solver_t),     intent(inout) :: solver
@@ -439,10 +443,10 @@ contains
         solver%factored = status_ok(status)
     end subroutine sparse_factor_complex_raw
 
-    ! Factor (or refactor) a real symmetric matrix given as one triangle: the
-    ! triangle is expanded to full storage, exactly symmetric, and the
-    ! expansion is what the backend factors, so its retained analysis is
-    ! reused by a refactor with the same pattern.
+    !> Factor (or refactor) a real symmetric matrix given as one triangle: the
+    !> triangle is expanded to full storage, exactly symmetric, and the
+    !> expansion is what the backend factors, so its retained analysis is
+    !> reused by a refactor with the same pattern.
     subroutine triangle_factor(solver, nrow, ncol, nz, col_ptr, row_idx, val, &
             refactor, status, reused)
         type(sparse_solver_t),     intent(inout) :: solver
@@ -594,7 +598,7 @@ contains
         if (present(reused)) reused = r
     end subroutine sparse_refactor_complex_raw
 
-    ! Solve A x = b for a real RHS, reusing the stored factorization.
+    !> Solve A x = b for a real RHS, reusing the stored factorization.
     subroutine sparse_solve_real(solver, b, x, status)
         type(sparse_solver_t),        intent(inout) :: solver
         real(dp), target, contiguous, intent(in)    :: b(:)
@@ -608,7 +612,7 @@ contains
         call solver%backend%solve_real(b, x, status)
     end subroutine sparse_solve_real
 
-    ! Solve A x = b for a complex RHS, reusing the stored factorization.
+    !> Solve A x = b for a complex RHS, reusing the stored factorization.
     subroutine sparse_solve_complex(solver, b, x, status)
         type(sparse_solver_t),     intent(inout) :: solver
         complex(dp),               intent(in)    :: b(:)
@@ -830,10 +834,10 @@ contains
         end do
     end subroutine sparse_solve_vjp_complex
 
-    ! Solve A X = B for all columns of B at once, reusing the factorization.
-    ! A backend with a native multi-RHS solve (MUMPS) does it in one call;
-    ! others solve column by column. Results equal repeated single solves to
-    ! rounding.
+    !> Solve A X = B for all columns of B at once, reusing the factorization.
+    !> A backend with a native multi-RHS solve (MUMPS) does it in one call;
+    !> others solve column by column. Results equal repeated single solves to
+    !> rounding.
     subroutine sparse_solve_block_real(solver, B, X, status)
         type(sparse_solver_t),     intent(inout) :: solver
         real(dp), contiguous,      intent(in)    :: B(:, :)
@@ -852,7 +856,7 @@ contains
         call solver%backend%solve_real_block(B, X, status)
     end subroutine sparse_solve_block_real
 
-    ! Complex block solve with the same contract as the real one.
+    !> Complex block solve with the same contract as the real one.
     subroutine sparse_solve_block_complex(solver, B, X, status)
         type(sparse_solver_t),     intent(inout) :: solver
         complex(dp), contiguous,   intent(in)    :: B(:, :)
@@ -871,8 +875,8 @@ contains
         call solver%backend%solve_complex_block(B, X, status)
     end subroutine sparse_solve_block_complex
 
-    ! Last factorization attempt, including a rejected UMFPACK memory estimate.
-    ! Unknown quantities remain -1; availability depends on the backend.
+    !> Last factorization attempt, including a rejected UMFPACK memory estimate.
+    !> Unknown quantities remain -1; availability depends on the backend.
     subroutine sparse_factor_stats(solver, stats, status)
         type(sparse_solver_t),       intent(inout) :: solver
         type(sparse_factor_stats_t), intent(out)   :: stats
@@ -885,12 +889,12 @@ contains
         call solver%backend%factor_stats(stats, status)
     end subroutine sparse_factor_stats
 
-    ! Sylvester inertia (negative, zero, positive pivot eigenvalue counts) of
-    ! the last native symmetric/Hermitian factorization, including one that
-    ! returned FORTSPARSE_SINGULAR because of exact zero pivots. reliability is
-    ! a FORTSPARSE_INERTIA_* code (docs/native-cpu.md); status is OK whenever
-    ! counts are returned and BACKEND_UNAVAILABLE for LU, perturbed, complex
-    ! symmetric and external factors, which do not provide inertia.
+    !> Sylvester inertia (negative, zero, positive pivot eigenvalue counts) of
+    !> the last native symmetric/Hermitian factorization, including one that
+    !> returned FORTSPARSE_SINGULAR because of exact zero pivots. reliability is
+    !> a FORTSPARSE_INERTIA_* code (docs/user/matrix-classes.md); status is OK whenever
+    !> counts are returned and BACKEND_UNAVAILABLE for LU, perturbed, complex
+    !> symmetric and external factors, which do not provide inertia.
     subroutine sparse_inertia(solver, n_negative, n_zero, n_positive, &
                               reliability, status)
         type(sparse_solver_t),     intent(inout) :: solver
@@ -916,7 +920,7 @@ contains
         reliability = stats%inertia_status
     end subroutine sparse_inertia
 
-    ! In-place real solve: b is the RHS on entry, the solution on return.
+    !> In-place real solve: b is the RHS on entry, the solution on return.
     subroutine sparse_solve_real_inplace(solver, b, status)
         type(sparse_solver_t),     intent(inout) :: solver
         real(dp),                  intent(inout) :: b(:)
@@ -929,7 +933,7 @@ contains
         call solver%backend%solve_real_inplace(b, status)
     end subroutine sparse_solve_real_inplace
 
-    ! In-place complex solve: b is the RHS on entry, the solution on return.
+    !> In-place complex solve: b is the RHS on entry, the solution on return.
     subroutine sparse_solve_complex_inplace(solver, b, status)
         type(sparse_solver_t),     intent(inout) :: solver
         complex(dp),               intent(inout) :: b(:)
@@ -942,11 +946,11 @@ contains
         call solver%backend%solve_complex_inplace(b, status)
     end subroutine sparse_solve_complex_inplace
 
-    ! Release the current factorization, keeping the backend ready to factor
-    ! again. For the out-of-process backend this also releases the helper
-    ! process and its matrix-sized shared mapping, so a freed solver holds no
-    ! memory; the next factor spawns a fresh helper. Vectors from sparse_vector
-    ! do not survive a free.
+    !> Release the current factorization, keeping the backend ready to factor
+    !> again. For the out-of-process backend this also releases the helper
+    !> process and its matrix-sized shared mapping, so a freed solver holds no
+    !> memory; the next factor spawns a fresh helper. Vectors from sparse_vector
+    !> do not survive a free.
     subroutine sparse_free(solver)
         type(sparse_solver_t), intent(inout) :: solver
 
@@ -954,13 +958,13 @@ contains
         solver%factored = .false.
     end subroutine sparse_free
 
-    ! Allocate a length-n real solve vector owned by the solver. Used as the RHS
-    ! and/or solution of sparse_solve, it avoids copying that vector across the
-    ! backend boundary: for the out-of-process backend it is a shared-memory
-    ! slot the helper reads and writes directly. Valid after factorization (it
-    ! is sized to the factorization) and until sparse_free or teardown, so the
-    ! caller never frees it. Returns null if no backend is active or the pool
-    ! is exhausted.
+    !> Allocate a length-n real solve vector owned by the solver. Used as the RHS
+    !> and/or solution of sparse_solve, it avoids copying that vector across the
+    !> backend boundary: for the out-of-process backend it is a shared-memory
+    !> slot the helper reads and writes directly. Valid after factorization (it
+    !> is sized to the factorization) and until sparse_free or teardown, so the
+    !> caller never frees it. Returns null if no backend is active or the pool
+    !> is exhausted.
     function sparse_vector(solver, n) result(p)
         type(sparse_solver_t), intent(inout) :: solver
         integer,               intent(in)    :: n
@@ -973,10 +977,10 @@ contains
         end if
     end function sparse_vector
 
-    ! Tear the backend down, releasing its factorization and any helper process.
-    ! A solver releases everything automatically when it goes out of scope (its
-    ! backend component is finalized), so most code never needs this; it is for
-    ! freeing a long-lived solver's resources before it goes out of scope.
+    !> Tear the backend down, releasing its factorization and any helper process.
+    !> A solver releases everything automatically when it goes out of scope (its
+    !> backend component is finalized), so most code never needs this; it is for
+    !> freeing a long-lived solver's resources before it goes out of scope.
     subroutine sparse_destroy(solver)
         type(sparse_solver_t), intent(inout) :: solver
 
@@ -984,17 +988,17 @@ contains
         solver%factored = .false.
     end subroutine sparse_destroy
 
-    ! Deep-copy the context src into dst. Native CPU factors, analysis and
-    ! refinement state are duplicated into storage owned by dst, so either
-    ! context may be solved, refactored or destroyed independently. Vectors
-    ! from sparse_vector are not copied. dst keeps its own
-    ! options%host_memory_limit_bytes, and the copied payload is charged
-    ! against it (RESOURCE_LIMIT when it does not fit). External backend
-    ! factors and native CUDA device factors are not copied: dst then has
-    ! src's selection and options but is unfactored, and status is
-    ! FORTSPARSE_NOT_FACTORED. On every failure dst is a valid unfactored
-    ! context. dst's previous factors are released after the copy is built;
-    ! call sparse_destroy(dst) first to lower the transient peak.
+    !> Deep-copy the context src into dst. Native CPU factors, analysis and
+    !> refinement state are duplicated into storage owned by dst, so either
+    !> context may be solved, refactored or destroyed independently. Vectors
+    !> from sparse_vector are not copied. dst keeps its own
+    !> options%host_memory_limit_bytes, and the copied payload is charged
+    !> against it (RESOURCE_LIMIT when it does not fit). External backend
+    !> factors and native CUDA device factors are not copied: dst then has
+    !> src's selection and options but is unfactored, and status is
+    !> FORTSPARSE_NOT_FACTORED. On every failure dst is a valid unfactored
+    !> context. dst's previous factors are released after the copy is built;
+    !> call sparse_destroy(dst) first to lower the transient peak.
     subroutine sparse_copy(dst, src, status)
         type(sparse_solver_t), target, intent(inout) :: dst
         type(sparse_solver_t), target, intent(in) :: src
@@ -1003,7 +1007,7 @@ contains
         call copy_context(dst, src, status)
     end subroutine sparse_copy
 
-    ! Defined assignment; status is dropped. Use sparse_copy when it matters.
+    !> Defined assignment; status is dropped. Use sparse_copy when it matters.
     impure elemental subroutine assign_solver(dst, src)
         class(sparse_solver_t), target, intent(inout) :: dst
         type(sparse_solver_t), target, intent(in) :: src
@@ -1053,7 +1057,7 @@ contains
         dst%factored = src%factored .and. status_ok(status)
     end subroutine copy_context
 
-    ! Convenience real driver: factor, solve, free.
+    !> Convenience real driver: factor, solve, free.
     subroutine sparse_solve_once_real(A, b, x, status)
         type(csc_t),               intent(in)  :: A
         real(dp),                  intent(in)  :: b(:)
@@ -1071,7 +1075,7 @@ contains
         call sparse_destroy(solver)
     end subroutine sparse_solve_once_real
 
-    ! Convenience complex driver: factor, solve, free.
+    !> Convenience complex driver: factor, solve, free.
     subroutine sparse_solve_once_complex(A, b, x, status)
         type(csc_z_t),             intent(in)  :: A
         complex(dp),               intent(in)  :: b(:)
@@ -1089,12 +1093,12 @@ contains
         call sparse_destroy(solver)
     end subroutine sparse_solve_once_complex
 
-    ! Backend chosen by FORTSPARSE_BACKEND_AUTO for a matrix with nnz stored
-    ! entries: MUMPS from AUTO_MUMPS_MIN_NNZ on, SuperLU below (README,
-    ! "Backend selection", has the measured crossover). MUMPS needs a
-    ! live runtime (an MPI MUMPS needs the application to own MPI_Init)
-    ! and, for a complex matrix, ZMUMPS; otherwise SuperLU. Without SuperLU,
-    ! AUTO uses a ready MUMPS throughout, or the native backend if not ready.
+    !> Backend chosen by FORTSPARSE_BACKEND_AUTO for a matrix with nnz stored
+    !> entries: MUMPS from AUTO_MUMPS_MIN_NNZ on, SuperLU below (README,
+    !> "Backend selection", has the measured crossover). MUMPS needs a
+    !> live runtime (an MPI MUMPS needs the application to own MPI_Init)
+    !> and, for a complex matrix, ZMUMPS; otherwise SuperLU. Without SuperLU,
+    !> AUTO uses a ready MUMPS throughout, or the native backend if not ready.
     integer function sparse_auto_backend(nnz, is_complex) result(id)
         integer, intent(in) :: nnz
         logical, intent(in) :: is_complex
@@ -1113,16 +1117,16 @@ contains
             id = FORTSPARSE_BACKEND_MUMPS
     end function sparse_auto_backend
 
-    ! Ensure solver%backend is allocated to the concrete type for backend_id,
-    ! resolving FORTSPARSE_BACKEND_AUTO from the matrix about to be factored
-    ! (sparse_auto_backend). An existing backend of the selected kind is kept,
-    ! so its retained session (the resident helper, for the out-of-process
-    ! backend; the symbolic analysis, for a MUMPS refactorization) survives
-    ! across factorizations; the backend's own factor replaces any prior
-    ! factorization. The backend is reallocated only when absent or when the
-    ! selected kind changed, and deallocation runs the old backend's
-    ! finalizer, releasing its resources. Unknown ids set the
-    ! backend-unavailable status.
+    !> Ensure solver%backend is allocated to the concrete type for backend_id,
+    !> resolving FORTSPARSE_BACKEND_AUTO from the matrix about to be factored
+    !> (sparse_auto_backend). An existing backend of the selected kind is kept,
+    !> so its retained session (the resident helper, for the out-of-process
+    !> backend; the symbolic analysis, for a MUMPS refactorization) survives
+    !> across factorizations; the backend's own factor replaces any prior
+    !> factorization. The backend is reallocated only when absent or when the
+    !> selected kind changed, and deallocation runs the old backend's
+    !> finalizer, releasing its resources. Unknown ids set the
+    !> backend-unavailable status.
     subroutine ensure_backend(solver, nnz, is_complex, status)
         type(sparse_solver_t),     intent(inout) :: solver
         integer,                   intent(in)    :: nnz
@@ -1229,8 +1233,8 @@ contains
         call status_set(status, FORTSPARSE_OK, "")
     end subroutine ensure_backend
 
-    ! Factor identity is retained in the backend: backend_id may already name
-    ! a different backend for the next factorization.
+    !> Factor identity is retained in the backend: backend_id may already name
+    !> a different backend for the next factorization.
     logical function has_approximate_factors(solver) result(approximate)
         type(sparse_solver_t), intent(in) :: solver
         approximate = .false.
@@ -1243,9 +1247,9 @@ contains
 #endif
     end function has_approximate_factors
 
-    ! Native CPU factors without a strict memory contract: the uncapped
-    ! default. Capped, LOW_MEMORY and NATIVE_REFERENCE factors use the scalar
-    ! families of native_general_backend_t.
+    !> Native CPU factors without a strict memory contract: the uncapped
+    !> default. Capped, LOW_MEMORY and NATIVE_REFERENCE factors use the scalar
+    !> families of native_general_backend_t.
     pure logical function uncapped_native(id, options) result(uncapped)
         integer, intent(in) :: id
         type(sparse_options_t), intent(in) :: options
@@ -1254,7 +1258,7 @@ contains
             options%memory_policy /= FORTSPARSE_MEMORY_LOW
     end function uncapped_native
 
-    ! Real symmetric indefinite (or real Hermitian): the multifrontal LDL^T.
+    !> Real symmetric indefinite (or real Hermitian): the multifrontal LDL^T.
     pure logical function multifrontal_ldlt(id, is_complex, options) result(use)
         integer, intent(in) :: id
         logical, intent(in) :: is_complex
@@ -1264,9 +1268,9 @@ contains
             uncapped_native(id, options)
     end function multifrontal_ldlt
 
-    ! Complex Hermitian (or positive definite) factors go through the real
-    ! embedding of fortsparse_native_hermitian_embedding: the multifrontal
-    ! LDL^T, or the supernodal Cholesky.
+    !> Complex Hermitian (or positive definite) factors go through the real
+    !> embedding of fortsparse_native_hermitian_embedding: the multifrontal
+    !> LDL^T, or the supernodal Cholesky.
     pure logical function hermitian_embedding(id, is_complex, options) result(use)
         integer, intent(in) :: id
         logical, intent(in) :: is_complex
@@ -1275,14 +1279,14 @@ contains
             options%symmetry == FORTSPARSE_SYM_SPD) .and. uncapped_native(id, options)
     end function hermitian_embedding
 
-    ! The native Cholesky backend owns real SPD.
+    !> The native Cholesky backend owns real SPD.
     pure logical function native_cholesky_family(is_complex, symmetry) result(owned)
         logical, intent(in) :: is_complex
         integer, intent(in) :: symmetry
         owned = .not. is_complex .and. symmetry == FORTSPARSE_SYM_SPD
     end function native_cholesky_family
 
-    ! True when an allocated backend is the concrete kind for backend_id.
+    !> True when an allocated backend is the concrete kind for backend_id.
     logical function backend_is(backend, backend_id, is_complex, options)
         class(sparse_backend_t), intent(in) :: backend
         integer,                 intent(in) :: backend_id
@@ -1327,7 +1331,7 @@ contains
         end select
     end function backend_is
 
-    ! Set status for a solve attempted before factorization.
+    !> Set status for a solve attempted before factorization.
     subroutine not_factored(status)
         type(fortsparse_status_t), intent(out) :: status
 
@@ -1335,7 +1339,7 @@ contains
             "sparse_solve: matrix has not been factored")
     end subroutine not_factored
 
-    ! Set status for a backend tag that is not available in this build.
+    !> Set status for a backend tag that is not available in this build.
     subroutine unavailable_backend(backend_id, status)
         integer,                   intent(in)  :: backend_id
         type(fortsparse_status_t), intent(out) :: status
