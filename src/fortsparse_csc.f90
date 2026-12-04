@@ -12,6 +12,9 @@ module fortsparse_csc
     !> Matrices with fewer stored entries than this are multiplied serially.
     integer, parameter :: MATVEC_MIN_NNZ = 20000
     integer, parameter :: TRIPLET_MIN_NNZ = 20000
+    !> Real triplet slice compressed with 32-bit positions; longer inputs are
+    !> compressed slice by slice and summed.
+    integer, parameter :: TRIPLET_CHUNK = 2**30
     !> Upper bound on the team size used by the matvec.
     integer, parameter :: MAXT = 512
 
@@ -46,7 +49,7 @@ module fortsparse_csc
     end type csc_triplet_plan_t
 
     public :: csc_normalize_symmetric_raw
-    public :: csc_from_triplet
+    public :: csc_from_triplet, csc_from_triplet_chunked
     public :: csc_triplet_plan_build, csc_triplet_plan_apply
     public :: csc_is_valid
     public :: csc_matvec
@@ -376,7 +379,8 @@ contains
         end do
     end subroutine sort_integer_prefix
 
-    !> Build a real CSC matrix from coordinate triplets.
+    !> Build a real CSC matrix from coordinate triplets. The triplet count may
+    !> exceed huge(0); the distinct entries may not.
     subroutine csc_from_triplet_real(nrow, ncol, rows, cols, vals, A, status)
         integer,                   intent(in)  :: nrow, ncol
         integer,                   intent(in)  :: rows(:), cols(:)
@@ -384,11 +388,60 @@ contains
         type(csc_t),               intent(out) :: A
         type(fortsparse_status_t), intent(out) :: status
 
+        call validate_triplet(nrow, ncol, rows, cols, size(vals, kind=i8), status)
+        if (status%code /= FORTSPARSE_OK) return
+        call triplet_chunks_real(nrow, ncol, rows, cols, vals, TRIPLET_CHUNK, A, status)
+    end subroutine csc_from_triplet_real
+
+    !> csc_from_triplet for real values, compressing at most chunk triplets at
+    !> a time (csc_from_triplet uses 2**30). Exposed to test the summation of
+    !> slices on small inputs.
+    subroutine csc_from_triplet_chunked(nrow, ncol, rows, cols, vals, chunk, A, status)
+        integer,                   intent(in)  :: nrow, ncol, chunk
+        integer,                   intent(in)  :: rows(:), cols(:)
+        real(dp),                  intent(in)  :: vals(:)
+        type(csc_t),               intent(out) :: A
+        type(fortsparse_status_t), intent(out) :: status
+
+        call validate_triplet(nrow, ncol, rows, cols, size(vals, kind=i8), status)
+        if (status%code /= FORTSPARSE_OK) return
+        call status_set(status, FORTSPARSE_INVALID_MATRIX, &
+            "csc_from_triplet: chunk must be positive")
+        if (chunk < 1) return
+        call triplet_chunks_real(nrow, ncol, rows, cols, vals, chunk, A, status)
+    end subroutine csc_from_triplet_chunked
+
+    subroutine triplet_chunks_real(nrow, ncol, rows, cols, vals, chunk, A, status)
+        integer,                   intent(in)  :: nrow, ncol, chunk
+        integer,                   intent(in)  :: rows(:), cols(:)
+        real(dp),                  intent(in)  :: vals(:)
+        type(csc_t),               intent(out) :: A
+        type(fortsparse_status_t), intent(out) :: status
+        type(csc_t) :: B
+        integer(i8) :: lo, hi, ntrip
+
+        ntrip = size(rows, kind=i8)
+        hi = min(ntrip, int(chunk, i8))
+        call triplet_slice_real(nrow, ncol, rows(1:hi), cols(1:hi), vals(1:hi), A)
+        lo = hi + 1
+        do while (lo <= ntrip)
+            hi = min(ntrip, lo + chunk - 1)
+            call triplet_slice_real(nrow, ncol, rows(lo:hi), cols(lo:hi), &
+                vals(lo:hi), B)
+            call csc_accumulate_real(A, B, status)
+            if (status%code /= FORTSPARSE_OK) return
+            lo = hi + 1
+        end do
+        call status_set(status, FORTSPARSE_OK, "")
+    end subroutine triplet_chunks_real
+
+    !> Validated triplets with fewer than huge(0) entries to CSC.
+    subroutine triplet_slice_real(nrow, ncol, rows, cols, vals, A)
+        integer,     intent(in)  :: nrow, ncol, rows(:), cols(:)
+        real(dp),    intent(in)  :: vals(:)
+        type(csc_t), intent(out) :: A
         integer, allocatable :: perm(:)
         integer              :: ntrip, nnz
-
-        call validate_triplet(nrow, ncol, rows, cols, size(vals), status)
-        if (status%code /= FORTSPARSE_OK) return
 
         ntrip = size(rows)
         call column_order(ncol, rows, cols, ntrip, perm)
@@ -401,8 +454,87 @@ contains
             A%row_idx, A%val, nnz)
         A%nnz = nnz
         call shrink_real(A, nnz)
+    end subroutine triplet_slice_real
+
+    !> A = A + B for compressed matrices of one shape, merging the sorted
+    !> columns. B is released.
+    subroutine csc_accumulate_real(A, B, status)
+        type(csc_t),               intent(inout) :: A, B
+        type(fortsparse_status_t), intent(out)   :: status
+        integer,  allocatable :: ptr(:), row(:)
+        real(dp), allocatable :: val(:)
+        integer(i8) :: total
+        integer :: j, p, q, pend, qend, k
+
+        total = 0_i8
+        do j = 1, A%ncol
+            p = A%col_ptr(j)
+            q = B%col_ptr(j)
+            pend = A%col_ptr(j + 1)
+            qend = B%col_ptr(j + 1)
+            do while (p < pend .or. q < qend)
+                total = total + 1_i8
+                if (q >= qend) then
+                    p = p + 1
+                else if (p >= pend) then
+                    q = q + 1
+                else if (A%row_idx(p) < B%row_idx(q)) then
+                    p = p + 1
+                else if (B%row_idx(q) < A%row_idx(p)) then
+                    q = q + 1
+                else
+                    p = p + 1
+                    q = q + 1
+                end if
+            end do
+        end do
+        if (total >= int(huge(0), i8)) then
+            call status_set(status, FORTSPARSE_INDEX_OVERFLOW, &
+                "csc_from_triplet: more than huge(0) distinct entries")
+            return
+        end if
+        allocate (ptr(A%ncol + 1), row(total), val(total))
+        k = 0
+        ptr(1) = 1
+        do j = 1, A%ncol
+            p = A%col_ptr(j)
+            q = B%col_ptr(j)
+            pend = A%col_ptr(j + 1)
+            qend = B%col_ptr(j + 1)
+            do while (p < pend .or. q < qend)
+                k = k + 1
+                if (q >= qend) then
+                    row(k) = A%row_idx(p)
+                    val(k) = A%val(p)
+                    p = p + 1
+                else if (p >= pend) then
+                    row(k) = B%row_idx(q)
+                    val(k) = B%val(q)
+                    q = q + 1
+                else if (A%row_idx(p) < B%row_idx(q)) then
+                    row(k) = A%row_idx(p)
+                    val(k) = A%val(p)
+                    p = p + 1
+                else if (B%row_idx(q) < A%row_idx(p)) then
+                    row(k) = B%row_idx(q)
+                    val(k) = B%val(q)
+                    q = q + 1
+                else
+                    row(k) = A%row_idx(p)
+                    val(k) = A%val(p) + B%val(q)
+                    p = p + 1
+                    q = q + 1
+                end if
+            end do
+            ptr(j + 1) = k + 1
+        end do
+        deallocate (B%col_ptr, B%row_idx, B%val)
+        call move_alloc(ptr, A%col_ptr)
+        call move_alloc(row, A%row_idx)
+        call move_alloc(val, A%val)
+        A%nnz = k
         call status_set(status, FORTSPARSE_OK, "")
-    end subroutine csc_from_triplet_real
+    end subroutine csc_accumulate_real
 
     subroutine csc_triplet_plan_build(nrow, ncol, rows, cols, plan, status)
         integer, intent(in) :: nrow, ncol, rows(:), cols(:)
@@ -418,7 +550,7 @@ contains
             return
         end if
         ntrip = size(rows)
-        call validate_triplet(nrow, ncol, rows, cols, ntrip, status)
+        call validate_triplet(nrow, ncol, rows, cols, int(ntrip, i8), status)
         if (status%code /= FORTSPARSE_OK) return
 
         call column_order(ncol, rows, cols, ntrip, plan%order)
@@ -510,8 +642,13 @@ contains
         integer, allocatable :: perm(:)
         integer              :: ntrip, nnz
 
-        call validate_triplet(nrow, ncol, rows, cols, size(vals), status)
+        call validate_triplet(nrow, ncol, rows, cols, size(vals, kind=i8), status)
         if (status%code /= FORTSPARSE_OK) return
+        if (size(rows, kind=i8) >= int(huge(ntrip), i8)) then
+            call status_set(status, FORTSPARSE_INDEX_OVERFLOW, &
+                "csc_from_triplet: complex triplets need fewer than huge(0) entries")
+            return
+        end if
 
         ntrip = size(rows)
         call column_order(ncol, rows, cols, ntrip, perm)
@@ -529,22 +666,24 @@ contains
 
     !> Reject malformed triplet input before any allocation.
     subroutine validate_triplet(nrow, ncol, rows, cols, nval, status)
-        integer,                   intent(in)  :: nrow, ncol, nval
+        integer,                   intent(in)  :: nrow, ncol
+        integer(i8),               intent(in)  :: nval
         integer,                   intent(in)  :: rows(:), cols(:)
         type(fortsparse_status_t), intent(out) :: status
-        integer                                :: k
+        integer(i8)                            :: k
 
         if (nrow < 1 .or. ncol < 1) then
             call status_set(status, FORTSPARSE_INVALID_MATRIX, &
                 "csc_from_triplet: nrow and ncol must be positive")
             return
         end if
-        if (size(rows) /= size(cols) .or. size(rows) /= nval) then
+        if (size(rows, kind=i8) /= size(cols, kind=i8) .or. &
+            size(rows, kind=i8) /= nval) then
             call status_set(status, FORTSPARSE_INVALID_MATRIX, &
                 "csc_from_triplet: rows, cols, vals length mismatch")
             return
         end if
-        do k = 1, size(rows)
+        do k = 1, size(rows, kind=i8)
             if (rows(k) < 1 .or. rows(k) > nrow) then
                 call status_set(status, FORTSPARSE_INVALID_MATRIX, &
                     "csc_from_triplet: row index out of range")
