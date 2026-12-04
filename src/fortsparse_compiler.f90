@@ -1,5 +1,4 @@
 module fortsparse_compiler
-    use, intrinsic :: iso_c_binding, only: c_loc, c_associated
     implicit none
     private
     public :: require_safe_self_assignment
@@ -35,19 +34,16 @@ contains
             owner%finalizations => finalizations
         end select
         probe = probe
-        ! An affected compiler has already released the aliased backend.
+        ! A finalized copy of a real backend would free the live solver's C handles.
         if (finalizations /= 0) error stop &
-            'compiler finalizes a live backend during defined self-assignment'
+            'compiler finalizes a backend copy during defined self-assignment'
     end subroutine require_safe_self_assignment
 
     impure elemental subroutine assign_probe(dst, src)
         class(probe_solver_t), target, intent(inout) :: dst
         type(probe_solver_t), target, intent(in) :: src
 
-        if (c_associated(c_loc(dst%identity), c_loc(src%identity))) return
-        if (c_associated(c_loc(dst%backend%identity), &
-                         c_loc(src%backend%identity))) return
-        error stop 'self-assignment compiler probe received different objects'
+        ! F2018 10.2.1.4 passes the right-hand side as (src), which may be a copy.
     end subroutine assign_probe
 
     subroutine finalize_probe(self)

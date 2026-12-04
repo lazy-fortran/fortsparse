@@ -83,11 +83,9 @@ native ones, since each test starts node.
 
 ## Compiler limitations
 
-Use a compiler that passes the retained-factor ownership and self-assignment
-probe. CMake runs it during configuration, and fpm users run
-`fpm test --target test_fortsparse_compiler_self_assignment`.
-Support depends on this behavioral check, rather than a compiler version floor.
-On an unsafe compiler, a runtime guard stops defined self-assignment.
+Defined self-assignment `a = a` needs a compiler that passes
+`test_fortsparse_compiler_self_assignment`. On a compiler that fails it, a
+runtime guard stops the program at `a = a`, and everything else works.
 
 Select GNU Fortran explicitly on macOS if CMake otherwise chooses LLVM Flang.
 the UMFPACK interprocess tests are not supported by that Flang configuration.

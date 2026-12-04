@@ -203,6 +203,8 @@ so use `sparse_copy` when the outcome matters. A derived type containing a
 intrinsic assignment of the container can alias the factors.
 
 Self-assignment `a = a` is safe only with a compiler that passes
-`test_fortsparse_compiler_self_assignment`. It fails with GNU Fortran 11, was
-reported for 12.3 and passes with 16.2. CMake rejects a failing compiler at configuration. A runtime
-guard in the assignment stops the program before the factors are lost.
+`test_fortsparse_compiler_self_assignment`. GNU Fortran 11 to 15.3 fail it:
+they finalize a copy of the backend after the assignment, which would release
+C handles that the live solver still holds. GNU Fortran 16.2, LLVM Flang 23,
+Intel ifx and NVIDIA nvfortran 26.11 pass. On a failing compiler a runtime
+guard in the assignment stops the program at `a = a`.
