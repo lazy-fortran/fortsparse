@@ -448,14 +448,16 @@ contains
         type(memory_budget_t), intent(inout) :: ledger
         type(fortsparse_status_t), intent(out) :: status
         integer, allocatable :: iwork(:), graph(:), order(:), finv(:)
-        integer, allocatable :: sptr(:), sidx(:), parent(:), count(:), post(:)
+        integer, allocatable :: sidx(:), parent(:), count(:), post(:)
         integer, allocatable :: head(:), next(:), stack(:), tptr(:), tidx(:)
+        ! The symmetrized pattern of A + A^T can exceed huge(0) entries.
+        integer(i8), allocatable :: sptr(:)
         integer(c_int), allocatable :: arena(:)
         real(dp), allocatable :: rwork(:), u(:), v(:)
         type(mpm_stats_t) :: mstats
-        integer :: nnz, ierr, code, k, len, lowflag
+        integer :: nnz, ierr, code, k, lowflag
         integer(i8) :: bytes, mpm_bytes, arena_bytes, output_bytes, symbolic_bytes
-        integer(i8) :: sym_entries
+        integer(i8) :: sym_entries, len
         logical :: cache
 
         call validate_csc(n, ptr, rows, values, status)
@@ -557,9 +559,9 @@ contains
         if (.not. status_ok(status)) return
 
         ! Phase counts: symmetrized pattern, etree/counts and postorder. The
-        ! pattern is sized exactly from the transpose of the graph, so its
-        ! indices stay 32-bit while the symmetrized pattern itself does.
-        call charge_count(self, ledger, int(n,i8)+1_i8+6_i8*n, 4_i8, &
+        ! pattern is sized exactly from the transpose of the graph. Its row
+        ! indices stay 32-bit, its 64-bit column pointers count twice.
+        call charge_count(self, ledger, 2_i8*(int(n,i8)+1_i8)+6_i8*n, 4_i8, &
             SLU_PHASE_COUNTS, status)
         if (.not. status_ok(status)) return
         allocate(sptr(n+1), parent(n), count(n), post(n), head(n), next(n), &
@@ -572,14 +574,9 @@ contains
         if (ierr /= 0) goto 910
         call pattern_transpose(n, ptr, graph, tptr, tidx)
         sym_entries = symmetric_entries(n, ptr, graph, tptr, tidx, stack)
-        if (sym_entries >= int(huge(0),i8)) then
-            call status_set(status, FORTSPARSE_INDEX_OVERFLOW, &
-                'supernodal LU: symmetrized pattern index range')
-            return
-        end if
         call charge_count(self, ledger, sym_entries, 4_i8, SLU_PHASE_COUNTS, status)
         if (.not. status_ok(status)) return
-        allocate(sidx(int(sym_entries)), stat=ierr)
+        allocate(sidx(sym_entries), stat=ierr)
         if (ierr /= 0) goto 910
         call build_symmetric(n, ptr, graph, tptr, tidx, finv, sptr, sidx, stack, &
             len, self%requested_threads)
@@ -626,7 +623,7 @@ contains
             stack, finv, ledger, status)
         if (.not. status_ok(status)) return
         deallocate(sptr, sidx, parent, count, post, head, next, stack, finv)
-        call release(ledger, 4_i8*(sym_entries+int(n,i8)+1_i8+7_i8*n), status)
+        call release(ledger, 4_i8*(sym_entries+2_i8*(int(n,i8)+1_i8)+7_i8*n), status)
         if (.not. status_ok(status)) return
 
         self%map_nnz = 0
@@ -775,8 +772,10 @@ contains
         ! entries; len returns them.
         integer, intent(in) :: n, ptr(:), graph(:), tptr(:), tidx(:), inverse(:)
         integer, intent(in) :: nthreads
-        integer, intent(out) :: sptr(:), sidx(:), mark(:), len
-        integer :: c, e, l, q
+        integer(i8), intent(out) :: sptr(:), len
+        integer, intent(out) :: sidx(:), mark(:)
+        integer(i8) :: q
+        integer :: c, e, l
         logical :: parallel_sort
         ! Column l of S lists the labels of B(:, c), B(c, :) and c for
         ! c = inverse^-1(l); count each column, then fill in column order.
@@ -827,12 +826,14 @@ contains
             !$omp parallel do num_threads(nthreads) default(shared) private(l) &
             !$omp schedule(dynamic,32)
             do l = 1, n
-                call supernode_sort_rows(sidx, sptr(l), sptr(l+1)-1)
+                call supernode_sort_rows(sidx(sptr(l):sptr(l+1)-1), 1, &
+                    int(sptr(l+1)-sptr(l)))
             end do
             !$omp end parallel do
         else
             do l = 1, n
-                call supernode_sort_rows(sidx, sptr(l), sptr(l+1)-1)
+                call supernode_sort_rows(sidx(sptr(l):sptr(l+1)-1), 1, &
+                    int(sptr(l+1)-sptr(l)))
             end do
         end if
     end subroutine build_symmetric
@@ -907,7 +908,8 @@ contains
         ! forced_count supernodes with forward parents (a delayed-pivot
         ! relayout); the row counts are then those of the row unions.
         class(slu_factor_t), intent(inout) :: self
-        integer, intent(in) :: n, sptr(:), sidx(:), len, parent(:), count(:)
+        integer, intent(in) :: n, sidx(:), parent(:), count(:)
+        integer(i8), intent(in) :: sptr(:), len
         integer, intent(inout) :: starts(:), ends(:), msize(:), mark(:)
         type(memory_budget_t), intent(inout) :: ledger
         type(fortsparse_status_t), intent(out) :: status
@@ -1768,12 +1770,13 @@ contains
         type(memory_budget_t) :: ledger
         integer, allocatable :: perm(:), starts(:), ends(:), msize(:), mark(:)
         integer, allocatable :: up(:), dhead(:), dtail(:), dnext(:)
-        integer, allocatable :: apt(:), arows(:), graph(:), finv(:), sptr(:)
+        integer, allocatable :: apt(:), arows(:), graph(:), finv(:)
         integer, allocatable :: sidx(:), parent(:), count(:), col_old(:), row_old(:)
         integer, allocatable :: tptr(:), tidx(:)
-        integer(i8) :: sym
+        integer(i8), allocatable :: sptr(:)
+        integer(i8) :: sym, len
         real(dp), allocatable :: drp(:), dcp(:)
-        integer :: n, ns, nodes, s, t, c, j, k, first, nnz, len, moved, ierr
+        integer :: n, ns, nodes, s, t, c, j, k, first, nnz, moved, ierr
         integer :: override
         n = self%n
         ns = self%node_count
@@ -1852,10 +1855,7 @@ contains
         if (ierr /= 0) goto 910
         call pattern_transpose(n, apt, graph, tptr, tidx)
         sym = symmetric_entries(n, apt, graph, tptr, tidx, mark)
-        call status_set(status, FORTSPARSE_INDEX_OVERFLOW, &
-            'supernodal LU: symmetrized pattern index range')
-        if (sym >= int(huge(0),i8)) return
-        allocate(sidx(int(sym)), stat=ierr)
+        allocate(sidx(sym), stat=ierr)
         if (ierr /= 0) goto 910
         call build_symmetric(n, apt, graph, tptr, tidx, finv, sptr, sidx, mark, &
             len, self%requested_threads)
