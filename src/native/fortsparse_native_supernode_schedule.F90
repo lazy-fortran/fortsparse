@@ -18,6 +18,10 @@ module fortsparse_native_supernode_schedule
     public :: supernode_partition, supernode_gather_rows, supernode_sort_rows
     public :: supernode_charge, supernode_scatter_mapped_update, supernode_find_row
 
+    interface supernode_gather_rows
+        module procedure gather_rows_i32, gather_rows_i64
+    end interface supernode_gather_rows
+
     ! Exact (zero-padding) merges stop at COMPACT_WIDTH columns, or at
     ! EXACT_WIDTH when the fill can amortize wide panels. Relaxed merges add
     ! explicit zeros only up to RELAXED_WIDTH columns and 25% padding.
@@ -114,8 +118,7 @@ contains
         end do
     end subroutine supernode_partition
 
-    subroutine supernode_gather_rows(first, last, col_ptr, row_idx, stamp, mark, &
-            rowlist, q)
+    subroutine gather_rows_i32(first, last, col_ptr, row_idx, stamp, mark, rowlist, q)
         ! Sorted union of the rows >= first in columns first..last of a
         ! one-based column structure: the factor columns (L structure), or a
         ! symmetrized pattern merged with child supernode rows by the caller.
@@ -135,7 +138,27 @@ contains
             end do
         end do
         call supernode_sort_rows(rowlist, 1, q)
-    end subroutine supernode_gather_rows
+    end subroutine gather_rows_i32
+
+    subroutine gather_rows_i64(first, last, col_ptr, row_idx, stamp, mark, rowlist, q)
+        ! gather_rows_i32 for structures with more than huge(0) entries.
+        integer, intent(in) :: first, last, row_idx(:), stamp
+        integer(i8), intent(in) :: col_ptr(:)
+        integer, intent(inout) :: mark(:), rowlist(:), q
+        integer(i8) :: p
+        integer :: j, row
+        do j = first, last
+            do p = col_ptr(j), col_ptr(j+1)-1
+                row = row_idx(p)
+                if (row < first) cycle
+                if (mark(row) == stamp) cycle
+                mark(row) = stamp
+                q = q+1
+                rowlist(q) = row
+            end do
+        end do
+        call supernode_sort_rows(rowlist, 1, q)
+    end subroutine gather_rows_i64
 
     recursive subroutine supernode_sort_rows(rows, lo, hi)
         integer, intent(inout) :: rows(:)
