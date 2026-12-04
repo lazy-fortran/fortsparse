@@ -44,7 +44,8 @@ contains
 
     ! amd_aat: len(k) = off-diagonal entries of column k of A+A^T; returns
     ! their sum. ap/ai are one-based CSC with sorted, duplicate-free columns.
-    integer(ik) function amd_aat(n, ap, ai, len, tp) result(nzaat)
+    ! The sum reaches 2 nnz(A) and so leaves the 32-bit range before nnz does.
+    integer(int64) function amd_aat(n, ap, ai, len, tp) result(nzaat)
         integer(ik), intent(in) :: n
         integer(c_int), intent(in) :: ap(0:*), ai(0:*)
         integer(ik), intent(out) :: len(0:*), tp(0:*)
@@ -93,7 +94,7 @@ contains
                 len(j) = len(j) + 1
             end do
         end do
-        nzaat = sum(len(0:n - 1))
+        nzaat = sum(int(len(0:n - 1), int64))
     end function amd_aat
 
     ! amd_1: the adjacency lists of A+A^T in pe/iw from the counts in len,
