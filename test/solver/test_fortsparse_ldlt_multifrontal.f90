@@ -7,8 +7,8 @@ program test_fortsparse_ldlt_multifrontal
     ! saddle-point matrices [[H, B^T], [B, 0]] whose zero block forces 2x2 and
     ! delayed pivots, an exactly singular bordered matrix whose count
     ! must stay uncertified under row scaling, and a matrix whose triangles
-    ! differ by 4 ulp (accepted, backward error of the input) or by 1e-6
-    ! (rejected).
+    ! differ by 4 ulp (accepted by LDL^T and Cholesky, backward error of the
+    ! input) or by 1e-6 (rejected).
     use fortsparse
     use, intrinsic :: iso_c_binding, only: c_int
     implicit none
@@ -227,6 +227,19 @@ program test_fortsparse_ldlt_multifrontal
             if (status_ok(status)) call residual_check(solver, a, 1.0e-13_dp)
         else
             call expect(.not. status_ok(status), 'asymmetric matrix rejected')
+        end if
+        call sparse_destroy(solver)
+        ! the same for the Cholesky factor of the unshifted Laplacian
+        call laplacian(grid, 0.0_dp, a)
+        call perturb_upper(a, merge(4*epsilon(1.0_dp), 1.0e-6_dp, k == 1))
+        solver%backend_id = FORTSPARSE_BACKEND_NATIVE
+        solver%options%symmetry = FORTSPARSE_SYM_SPD
+        call sparse_factor(solver, a, status)
+        if (k == 1) then
+            call expect(status_ok(status), 'roundoff-asymmetric SPD matrix accepted')
+            if (status_ok(status)) call residual_check(solver, a, 1.0e-13_dp)
+        else
+            call expect(.not. status_ok(status), 'asymmetric SPD matrix rejected')
         end if
         call sparse_destroy(solver)
     end do

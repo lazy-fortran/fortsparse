@@ -165,10 +165,10 @@ contains
         if (.not. allocated(a%val)) return
         if (size(a%val) /= a%nnz) return
         if (.not. csc_is_valid(a)) return
-        ! symmetric to roundoff (1000 ulp of the largest entry): another
+        ! symmetric to roundoff (16 ulp of the largest entry): another
         ! summation order in the assembly leaves a_ij and a_ji a few ulp apart
         tol = 0
-        if (a%nnz > 0) tol = 1.0e3_dp*epsilon(1.0_dp)*maxval(abs(a%val(1:a%nnz)))
+        if (a%nnz > 0) tol = 16*epsilon(1.0_dp)*maxval(abs(a%val(1:a%nnz)))
         do j = 1, a%ncol
             previous = 0
             do p = a%col_ptr(j), a%col_ptr(j + 1) - 1

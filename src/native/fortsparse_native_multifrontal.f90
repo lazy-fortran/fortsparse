@@ -245,10 +245,10 @@ contains
     end function same_values_symmetric
 
     pure real(dp) function symmetry_tolerance(val) result(tol)
-        ! asymmetry accepted as roundoff: 1000 ulp of the largest entry
+        ! asymmetry accepted as roundoff: 16 ulp of the largest entry
         real(dp), intent(in) :: val(:)
         tol = 0
-        if (size(val) > 0) tol = 1.0e3_dp*epsilon(1.0_dp)*maxval(abs(val))
+        if (size(val) > 0) tol = 16*epsilon(1.0_dp)*maxval(abs(val))
     end function symmetry_tolerance
 
     subroutine fill_stats(self, analysis_s, factor_s, reuse)

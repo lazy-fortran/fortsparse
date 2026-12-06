@@ -798,6 +798,7 @@ contains
         integer :: j, p, i, lo, hi, mid, previous, ierr
         integer, allocatable :: cursor(:)
         logical :: record
+        real(dp) :: tol
 
         call status_set(status, FORTSPARSE_INVALID_MATRIX, &
             'native SPD: require finite, full symmetric, canonical square CSC')
@@ -808,6 +809,10 @@ contains
         if (.not. csc_is_valid(A)) return
         if (A%nrow /= A%ncol .or. size(A%val) /= A%nnz) return
         if (.not. all(ieee_is_finite(A%val))) return
+        ! symmetric to roundoff, 16 ulp of the largest entry (another
+        ! summation order in the assembly); the factor reads one triangle
+        tol = 0
+        if (A%nnz > 0) tol = 16*epsilon(1.0_dp)*maxval(abs(A%val))
         record = present(transpose)
         if (record) then
             if (allocated(transpose)) deallocate (transpose)
@@ -829,7 +834,7 @@ contains
                     mid = cursor(i)
                     if (mid >= A%col_ptr(i + 1)) return
                     if (A%row_idx(mid) /= j) return
-                    if (A%val(p) /= A%val(mid)) return
+                    if (abs(A%val(p) - A%val(mid)) > tol) return
                     cursor(i) = mid + 1
                     transpose(p) = mid
                 end do
@@ -857,7 +862,7 @@ contains
                     end if
                 end do
                 if (lo > hi) return
-                if (A%val(p) /= A%val(mid)) return
+                if (abs(A%val(p) - A%val(mid)) > tol) return
             end do
         end do
         call status_set(status, FORTSPARSE_OK, '')
@@ -926,18 +931,21 @@ contains
 
     subroutine validate_values(self, A, status)
         ! validate for a matrix of the analysed pattern (same_pattern): the
-        ! options, finite values and exact value symmetry via tpos.
+        ! options, finite values and value symmetry to roundoff via tpos.
         class(native_backend_t), intent(in) :: self
         type(csc_t), intent(in) :: A
         type(fortsparse_status_t), intent(out) :: status
         integer :: p
+        real(dp) :: tol
 
         call status_set(status, FORTSPARSE_INVALID_MATRIX, &
             'native SPD: require finite, full symmetric, canonical square CSC')
         if (.not. valid_options(self, status)) return
         if (.not. all(ieee_is_finite(A%val))) return
+        tol = 0
+        if (A%nnz > 0) tol = 16*epsilon(1.0_dp)*maxval(abs(A%val))
         do p = 1, A%nnz
-            if (A%val(p) /= A%val(self%tpos(p))) return
+            if (abs(A%val(p) - A%val(self%tpos(p))) > tol) return
         end do
         call status_set(status, FORTSPARSE_OK, '')
     end subroutine validate_values
