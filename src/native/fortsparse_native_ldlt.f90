@@ -150,7 +150,7 @@ contains
         type(csc_t), intent(in) :: a
         type(fortsparse_status_t), intent(out) :: status
         integer :: j, p, i, previous
-        real(dp) :: counterpart
+        real(dp) :: counterpart, tol
         call status_set(status, FORTSPARSE_INVALID_MATRIX, &
                         'LDLT: finite, full canonical symmetric square CSC required')
         if (a%ncol <= 0 .or. a%ncol == huge(0)) return
@@ -165,6 +165,10 @@ contains
         if (.not. allocated(a%val)) return
         if (size(a%val) /= a%nnz) return
         if (.not. csc_is_valid(a)) return
+        ! symmetric to roundoff (1000 ulp of the largest entry): another
+        ! summation order in the assembly leaves a_ij and a_ji a few ulp apart
+        tol = 0
+        if (a%nnz > 0) tol = 1.0e3_dp*epsilon(1.0_dp)*maxval(abs(a%val(1:a%nnz)))
         do j = 1, a%ncol
             previous = 0
             do p = a%col_ptr(j), a%col_ptr(j + 1) - 1
@@ -174,9 +178,9 @@ contains
                 if (.not. ieee_is_finite(a%val(p))) return
                 ! A stored zero matches a missing transpose entry. Any
                 ! asymmetric nonzero is still checked from its own column.
-                if (abs(a%val(p)) <= 0.0_dp) cycle
+                if (abs(a%val(p)) <= tol) cycle
                 counterpart = csc_get(a, j, i)
-                if (a%val(p) < counterpart .or. a%val(p) > counterpart) return
+                if (abs(a%val(p) - counterpart) > tol) return
             end do
         end do
         call status_set(status, FORTSPARSE_OK, '')

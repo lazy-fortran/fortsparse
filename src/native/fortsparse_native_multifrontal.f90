@@ -231,16 +231,25 @@ contains
         integer, intent(in) :: tpos(:)
         real(dp), intent(in) :: val(:)
         integer :: p
+        real(dp) :: tol
         ok = .false.
+        tol = symmetry_tolerance(val(1:size(tpos)))
         do p = 1, size(tpos)
             if (tpos(p) > 0) then
-                if (val(p) /= val(tpos(p))) return
-            else if (val(p) /= 0.0_dp) then
+                if (abs(val(p) - val(tpos(p))) > tol) return
+            else if (abs(val(p)) > tol) then
                 return
             end if
         end do
         ok = .true.
     end function same_values_symmetric
+
+    pure real(dp) function symmetry_tolerance(val) result(tol)
+        ! asymmetry accepted as roundoff: 1000 ulp of the largest entry
+        real(dp), intent(in) :: val(:)
+        tol = 0
+        if (size(val) > 0) tol = 1.0e3_dp*epsilon(1.0_dp)*maxval(abs(val))
+    end function symmetry_tolerance
 
     subroutine fill_stats(self, analysis_s, factor_s, reuse)
         class(native_multifrontal_backend_t), intent(inout) :: self
@@ -792,6 +801,7 @@ contains
         real(dp), intent(in) :: val(:)
         integer, allocatable, intent(out) :: sp(:), si(:), tpos(:)
         logical, intent(out) :: symmetric
+        real(dp) :: tol
         integer, allocatable :: tp(:), ti(:), ts(:), cnt(:)
         real(dp), allocatable :: tv(:)
         integer :: j, p, i, q, a, b, ea, eb, ra, rb
@@ -818,6 +828,10 @@ contains
             end do
         end do
         allocate (sp(n + 1), si(max(1, 2*(ptr(n + 1) - 1))))
+        ! symmetric to roundoff: an assembly in another summation order (fast
+        ! math, threads) leaves a_ij and a_ji a few ulp apart; the factor reads
+        ! one triangle
+        tol = symmetry_tolerance(val(1:max(0, ptr(n + 1) - 1)))
         symmetric = .false.
         sp(1) = 1
         q = 1
@@ -829,14 +843,14 @@ contains
                 if (a < ea) ra = row(a)
                 if (b < eb) rb = ti(b)
                 if (ra == rb) then
-                    if (val(a) /= tv(b)) return
+                    if (abs(val(a) - tv(b)) > tol) return
                     tpos(a) = ts(b)
                     i = ra; a = a + 1; b = b + 1
                 else if (ra < rb) then
-                    if (val(a) /= 0.0_dp) return
+                    if (abs(val(a)) > tol) return
                     i = ra; a = a + 1
                 else
-                    if (tv(b) /= 0.0_dp) return
+                    if (abs(tv(b)) > tol) return
                     i = rb; b = b + 1
                 end if
                 if (i /= j) then

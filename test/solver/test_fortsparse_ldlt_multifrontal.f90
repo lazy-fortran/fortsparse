@@ -5,8 +5,10 @@ program test_fortsparse_ldlt_multifrontal
     ! Bunch--Kaufman reference (NATIVE_REFERENCE) on a dense matrix with zero
     ! diagonal and on block-tridiagonal matrices, Sylvester's law on
     ! saddle-point matrices [[H, B^T], [B, 0]] whose zero block forces 2x2 and
-    ! delayed pivots, and an exactly singular bordered matrix whose count
-    ! must stay uncertified under row scaling.
+    ! delayed pivots, an exactly singular bordered matrix whose count
+    ! must stay uncertified under row scaling, and a matrix whose triangles
+    ! differ by 4 ulp (accepted, backward error of the input) or by 1e-6
+    ! (rejected).
     use fortsparse
     use, intrinsic :: iso_c_binding, only: c_int
     implicit none
@@ -213,6 +215,22 @@ program test_fortsparse_ldlt_multifrontal
     call expect(stats%native_factor_family == 'LDLT_REAL', 'capped LDL^T is the scalar family')
     call sparse_destroy(solver)
 
+    ! Symmetric to roundoff: the strict upper triangle 4 ulp off its mirror,
+    ! as an assembly in another summation order leaves it.
+    do k = 1, 2
+        call laplacian(grid, 1.37_dp, a)
+        call perturb_upper(a, merge(4*epsilon(1.0_dp), 1.0e-6_dp, k == 1))
+        call configure(solver, 1)
+        call sparse_factor(solver, a, status)
+        if (k == 1) then
+            call expect(status_ok(status), 'roundoff-asymmetric matrix accepted')
+            if (status_ok(status)) call residual_check(solver, a, 1.0e-13_dp)
+        else
+            call expect(.not. status_ok(status), 'asymmetric matrix rejected')
+        end if
+        call sparse_destroy(solver)
+    end do
+
     if (failures /= 0) then
         print '(a,i0)', 'multifrontal LDL^T failures: ', failures
         error stop 1
@@ -263,6 +281,17 @@ contains
         s%options%ordering = FORTSPARSE_ORDER_AMD
         s%options%nthreads = threads
     end subroutine configure
+
+    subroutine perturb_upper(m, rel)
+        type(csc_t), intent(inout) :: m
+        real(dp), intent(in) :: rel
+        integer :: j, p
+        do j = 1, m%ncol
+            do p = m%col_ptr(j), m%col_ptr(j + 1) - 1
+                if (m%row_idx(p) < j) m%val(p) = m%val(p)*(1 + rel)
+            end do
+        end do
+    end subroutine perturb_upper
 
     subroutine expect(condition, what)
         logical, intent(in) :: condition
