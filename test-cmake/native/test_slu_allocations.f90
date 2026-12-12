@@ -47,12 +47,24 @@ program test_slu_allocations
         call lu%solve(x, status, 1)
         block = 1.0_dp
         call lu%solve_block(block, status, 1)
+        call finish(count, current, maximum)
+        call check(count == 0, 'factor and solves call no allocator')
+        ! The first refactorization builds the assembly map, 4(n+1)+12 nnz
+        ! bytes in three arrays (docs/lu-supernodal.md), and nothing else.
         values = 1.25_dp*values
+        call begin(0_c_int64_t)
+        call lu%factor(ptr, rows, values, status)
+        call finish(count, current, maximum)
+        call check(status%code == FORTSPARSE_OK, 'first refactor')
+        call check(count == 3 .and. current == 4_c_int64_t*(n+1) + 12_c_int64_t*size(rows), &
+            'the first refactor allocates only the assembly map')
+        values = 0.8_dp*values
+        call begin(0_c_int64_t)
         call lu%factor(ptr, rows, values, status)
         call lu%solve(x, status, 2)
         call finish(count, current, maximum)
         call check(status%code == FORTSPARSE_OK, 'refactor and solves')
-        call check(count == 0, 'factor, refactor and solves call no allocator')
+        call check(count == 0, 'later refactors and solves call no allocator')
         call lu%free(budget)
         call check(budget%current == 0, 'ledger released')
     end do
@@ -96,13 +108,19 @@ contains
         call check(status%code == FORTSPARSE_OK, 'threaded factor')
         y = 1.0_dp
         call lu%solve(y, status, 0)
+        call finish(count, current, maximum)
+        call check(count == 0, 'threaded factor and solve call no allocator')
         gvalues = 0.75_dp*gvalues
+        call lu%factor(gptr, grows(:k), gvalues(:k), status)
+        call check(status%code == FORTSPARSE_OK, 'threaded first refactor')
+        call begin(0_c_int64_t)
+        gvalues = 1.25_dp*gvalues
         call lu%factor(gptr, grows(:k), gvalues(:k), status)
         call lu%solve(y, status, 1)
         call finish(count, current, maximum)
         call check(status%code == FORTSPARSE_OK, 'threaded refactor and solves')
         call check(lu%requested_threads == 1 .or. lu%active_threads > 1, 'parallel team ran')
-        call check(count == 0, 'threaded factor, refactor and solves call no allocator')
+        call check(count == 0, 'threaded later refactors and solves call no allocator')
         call lu%free(budget)
         call check(budget%current == 0, 'threaded ledger released')
     end subroutine threaded_team
