@@ -1457,8 +1457,8 @@ contains
             return
         end if
         self%map_nnz = nnz
+        ! Uncharged, so free releases only what the analysis charged.
         call build_assembly_map(self, ptr, rows)
-        self%owned_budget_bytes = self%memory_bytes()
     end subroutine add_assembly_map
 
     logical function map_matches(self, ptr, rows) result(same)
@@ -1882,7 +1882,7 @@ contains
         if (.not. status_ok(status)) return
         if (self%map_nnz > 0) call build_assembly_map(self, apt, arows)
         if (override >= 0) self%use_blas = override == 1
-        self%owned_budget_bytes = self%memory_bytes()
+        ! The relayout used its own ledger; the caller's charge is unchanged.
         self%delayed_columns = self%delayed_columns+moved
         call status_set(status, FORTSPARSE_OK, '')
         return
