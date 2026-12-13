@@ -49,8 +49,9 @@ module fortsparse_native_slu
         slu_block_lower, slu_block_upper, slu_block_upper_t, slu_block_lower_t
     use, intrinsic :: iso_c_binding, only: c_int, c_int64_t
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    !$ use omp_lib, only: omp_get_num_threads, omp_get_max_threads, omp_set_num_threads, &
-    !$     omp_in_parallel
+    ! Continued !$ lines break flang -E: it puts #line between the continuations.
+    !$ use omp_lib, only: omp_get_num_threads, omp_get_max_threads, omp_set_num_threads
+    !$ use omp_lib, only: omp_in_parallel
     use fortnum_blas, only: dgemm_ws => fortnum_dgemm_ws, fortnum_dgemm_lwork, &
         fortnum_zgemm_lwork
     use fortnum_blas3, only: dtrsm_ws => fortnum_dtrsm_ws, fortnum_dtrsm_lwork, &

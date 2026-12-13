@@ -171,7 +171,7 @@ module fortsparse_backend
     end type sparse_factor_stats_t
 
     type, abstract :: sparse_backend_t
-        type(sparse_options_t) :: options
+        type(sparse_options_t) :: options = sparse_options_t()
         ! Only temporary solver-owned RAW conversion arrays, never caller CSC.
         logical, private :: raw_active = .false., raw_tracked = .false.
         logical, private :: raw_strict = .false.

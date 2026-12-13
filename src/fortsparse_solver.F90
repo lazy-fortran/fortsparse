@@ -103,11 +103,11 @@ module fortsparse_solver
         logical :: refine = .false.
         logical :: factored = .false.
         ! Structure hint, ordering and thread count, applied at the next factor.
-        type(sparse_options_t) :: options
+        type(sparse_options_t) :: options = sparse_options_t()
         class(sparse_backend_t), allocatable :: backend
         ! Expansion of a one-triangle input (options%triangle); a cache that
         ! copies of the solver rebuild on demand.
-        type(triangle_cache_t) :: triangle_cache
+        type(triangle_cache_t) :: triangle_cache = triangle_cache_t()
     contains
         procedure, private :: assign_solver
         generic :: assignment(=) => assign_solver
