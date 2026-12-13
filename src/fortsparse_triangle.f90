@@ -28,7 +28,7 @@ module fortsparse_triangle
         ! position in the stored triangle of every expanded entry
         integer, allocatable :: source(:)
         ! the expanded full matrix; val is refreshed by every expansion
-        type(csc_t) :: full
+        type(csc_t) :: full = csc_t()
     end type triangle_cache_t
 
     public :: triangle_expand
