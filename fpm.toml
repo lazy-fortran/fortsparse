@@ -23,7 +23,7 @@ source-form = "free"
 [preprocess.cpp]
 
 [dependencies]
-fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "c972c6ef4d9dfe516ea23210efb17ce9a24c355f" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "587c4f8391c8fe91eea6e4d015c73d96d68b85be" }
 
 # Plots of the documentation examples
 [dev-dependencies]
