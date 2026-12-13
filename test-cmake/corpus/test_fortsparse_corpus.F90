@@ -9,12 +9,15 @@
 !> Usage: test_fortsparse_corpus MATRIX.mtx [singular]
 program test_fortsparse_corpus
     use fortsparse
+#ifdef FORTSPARSE_CORPUS_MPI
+    use fs_test_mpi, only: test_mpi_init, test_mpi_finalize
+#endif
     implicit none
     ! Normwise backward error bound after iterative refinement, in units of eps.
     real(dp), parameter :: eta_bound = 64.0_dp
-    integer, parameter :: externals(2) = [FORTSPARSE_BACKEND_SUPERLU, &
-        FORTSPARSE_BACKEND_UMFPACK_IPC]
-    character(*), parameter :: external_names(2) = ['SuperLU', 'UMFPACK']
+    integer, parameter :: externals(3) = [FORTSPARSE_BACKEND_SUPERLU, &
+        FORTSPARSE_BACKEND_UMFPACK_IPC, FORTSPARSE_BACKEND_MUMPS]
+    character(*), parameter :: external_names(3) = ['SuperLU', 'UMFPACK', 'MUMPS  ']
     character(4096) :: path
     type(csc_t) :: a
     type(fortsparse_status_t) :: status
@@ -24,6 +27,9 @@ program test_fortsparse_corpus
     real(dp) :: eta
     integer :: i, k
 
+#ifdef FORTSPARSE_CORPUS_MPI
+    call test_mpi_init()
+#endif
     if (command_argument_count() < 1) error stop 'usage: test_fortsparse_corpus MATRIX.mtx [singular]'
     call get_command_argument(1, path)
     expect = ''
@@ -44,6 +50,9 @@ program test_fortsparse_corpus
             eta/epsilon(1.0_dp)
     end do
     if (symmetric) call check_inertia()
+#ifdef FORTSPARSE_CORPUS_MPI
+    call test_mpi_finalize()
+#endif
     if (.not. native_ok) error stop 1
 
 contains

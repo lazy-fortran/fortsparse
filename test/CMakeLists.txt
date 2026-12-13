@@ -948,8 +948,12 @@ set_tests_properties(test_fortsparse_hermitian_embedding PROPERTIES
 set(FORTSPARSE_CORPUS_DIR "" CACHE PATH
     "Directory from test-cmake/corpus/fetch_corpus.sh; empty: no corpus tests")
 if(FORTSPARSE_CORPUS_DIR)
-    add_executable(test_fortsparse_corpus ../test-cmake/corpus/test_fortsparse_corpus.f90)
+    add_executable(test_fortsparse_corpus ../test-cmake/corpus/test_fortsparse_corpus.F90)
     target_link_libraries(test_fortsparse_corpus PRIVATE fortsparse LAPACK::LAPACK)
+    if(TARGET fs_test_mpi)
+        target_compile_definitions(test_fortsparse_corpus PRIVATE FORTSPARSE_CORPUS_MPI)
+        target_link_libraries(test_fortsparse_corpus PRIVATE fs_test_mpi)
+    endif()
     file(STRINGS "${PROJECT_SOURCE_DIR}/test-cmake/corpus/corpus.tsv" _corpus REGEX "^[^#]")
     foreach(_entry IN LISTS _corpus)
         string(REPLACE "\t" ";" _fields "${_entry}")
