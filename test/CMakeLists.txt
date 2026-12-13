@@ -943,6 +943,29 @@ fortsparse_add_test(test_fortsparse_hermitian_embedding
 set_tests_properties(test_fortsparse_hermitian_embedding PROPERTIES
     LABELS "native;fast" TIMEOUT 60)
 
+# SuiteSparse Matrix Collection corpus (test-cmake/corpus/README.md), one test
+# per matrix, when FORTSPARSE_CORPUS_DIR holds the fetched matrices.
+set(FORTSPARSE_CORPUS_DIR "" CACHE PATH
+    "Directory from test-cmake/corpus/fetch_corpus.sh; empty: no corpus tests")
+if(FORTSPARSE_CORPUS_DIR)
+    add_executable(test_fortsparse_corpus ../test-cmake/corpus/test_fortsparse_corpus.f90)
+    target_link_libraries(test_fortsparse_corpus PRIVATE fortsparse LAPACK::LAPACK)
+    file(STRINGS "${PROJECT_SOURCE_DIR}/test-cmake/corpus/corpus.tsv" _corpus REGEX "^[^#]")
+    foreach(_entry IN LISTS _corpus)
+        string(REPLACE "\t" ";" _fields "${_entry}")
+        list(GET _fields 0 _matrix)
+        string(REGEX REPLACE "^.*/" "" _name "${_matrix}")
+        set(_expect)
+        list(LENGTH _fields _count)
+        if(_count GREATER 2)
+            list(GET _fields 2 _expect)
+        endif()
+        add_test(NAME corpus_${_name} COMMAND test_fortsparse_corpus
+            "${FORTSPARSE_CORPUS_DIR}/${_name}.mtx" ${_expect})
+        set_tests_properties(corpus_${_name} PROPERTIES LABELS "corpus" TIMEOUT 600)
+    endforeach()
+endif()
+
 # Under WebAssembly each test starts node and runs several times slower than
 # native code; the timeouts, set for native runs, scale with it.
 if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")

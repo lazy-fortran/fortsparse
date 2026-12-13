@@ -11,6 +11,7 @@ title: Verification
 | Solve derivatives | central finite differences and adjoint pairings, real and complex |
 | Memory caps | solver-owned allocation counters, planned layouts, refusal before exceeding a cap |
 | External backends | solve, status and interprocess round trips, when built |
+| Public matrices | backward error and inertia on a SuiteSparse corpus, when fetched ([test-cmake/corpus](https://github.com/lazy-fortran/fortsparse/tree/main/test-cmake/corpus)) |
 
 A test that needs an optional backend does not run without it. The CUDA path
 covers real SPD matrices only. Unsupported classes, devices and backends return
