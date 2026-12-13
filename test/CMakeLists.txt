@@ -551,14 +551,29 @@ set_tests_properties(test_fortsparse_native_spd_refactor PROPERTIES
 fortsparse_add_test(test_fortsparse_native_refinement solver/test_fortsparse_native_refinement.f90)
 set_tests_properties(test_fortsparse_native_refinement PROPERTIES
     LABELS "native;refinement;fast" TIMEOUT 60)
-fortsparse_add_test(test_fortsparse_componentwise_refinement
-    solver/test_fortsparse_componentwise_refinement.f90)
-set_tests_properties(test_fortsparse_componentwise_refinement PROPERTIES
-    LABELS "native;refinement;lu;fast" TIMEOUT 60)
-fortsparse_add_test(test_fortsparse_refined_pivot_default
-    solver/test_fortsparse_refined_pivot_default.f90)
-set_tests_properties(test_fortsparse_refined_pivot_default PROPERTIES
-    LABELS "native;refinement;lu;fast" TIMEOUT 60)
+# Their oracles sum in quad precision, which e.g. Flang on arm64 lacks.
+include(CheckFortranSourceCompiles)
+check_fortran_source_compiles("
+program probe_quad
+    integer, parameter :: qp = selected_real_kind(30)
+    real(qp) :: x
+    x = 1.0_qp
+    if (x < 0.0_qp) stop 1
+end program probe_quad
+" FORTSPARSE_HAVE_QUAD SRC_EXT f90)
+if(FORTSPARSE_HAVE_QUAD)
+    fortsparse_add_test(test_fortsparse_componentwise_refinement
+        solver/test_fortsparse_componentwise_refinement.f90)
+    set_tests_properties(test_fortsparse_componentwise_refinement PROPERTIES
+        LABELS "native;refinement;lu;fast" TIMEOUT 60)
+    fortsparse_add_test(test_fortsparse_refined_pivot_default
+        solver/test_fortsparse_refined_pivot_default.f90)
+    set_tests_properties(test_fortsparse_refined_pivot_default PROPERTIES
+        LABELS "native;refinement;lu;fast" TIMEOUT 60)
+else()
+    message(WARNING "No quad precision in ${CMAKE_Fortran_COMPILER_ID}: "
+        "the componentwise-refinement and refined-pivot tests are not built")
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     add_executable(test_native_refinement_allocations
         ../test-cmake/native/test_native_refinement_allocations.f90

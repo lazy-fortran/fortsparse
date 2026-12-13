@@ -61,7 +61,7 @@ module fortsparse_native_multifrontal
         ! 2x2 pivot contributes |l|^T (|D| + |e| I) |l|), which bounds every
         ! Schur entry that the row received.
         real(dp), allocatable :: rowmax(:), hist(:)
-        type(inertia_count_t) :: inertia
+        type(inertia_count_t) :: inertia = inertia_count_t()
         integer :: delayed = 0, two_by_two = 0, max_front = 0
         integer(i8) :: flops = 0
         ! workspace
