@@ -6,6 +6,7 @@ each extracted `.mtx` file. Ten are unsymmetric with a pattern far from
 symmetric (zero diagonals, pivoting needed). Six are symmetric and not positive
 definite: KKT and saddle-point systems, CFD and a power network.
 `GHS_indef/laser` is singular, and SuperLU and UMFPACK refuse it as well.
+MUMPS factors it and solves the consistent system $A x = b$.
 The matrices stay out of the repository:
 
 ```sh
@@ -21,7 +22,8 @@ backward error of the native solver
 
 $$\eta = \frac{\lVert A x - b\rVert_\infty}{\lVert A\rVert_\infty \lVert x\rVert_\infty + \lVert b\rVert_\infty} \le 64\,\varepsilon .$$
 
-It prints $\eta$ of the built external backends next to it. For a symmetric
+It prints $\eta$ of the built external backends (SuperLU, UMFPACK, MUMPS)
+next to it. For a symmetric
 matrix it compares the inertia of the native $L D L^T$ factor with the signs
 of the eigenvalues from LAPACK `DSYEV`. Eigenvalues within
 $10\, n\, \varepsilon \lVert A\rVert_F$ of zero leave the comparison open. A

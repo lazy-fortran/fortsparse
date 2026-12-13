@@ -5,6 +5,8 @@
 set -euo pipefail
 dir=${1:?usage: fetch_corpus.sh DIR}
 mkdir -p "$dir"
+sha256='shasum -a 256'
+command -v shasum > /dev/null || sha256=sha256sum
 here=$(cd "$(dirname "$0")" && pwd)
 grep -v '^#' "$here/corpus.tsv" | while IFS=$'\t' read -r matrix sha _; do
     name=${matrix#*/}
@@ -15,5 +17,5 @@ grep -v '^#' "$here/corpus.tsv" | while IFS=$'\t' read -r matrix sha _; do
         mv "$tmp/$name/$name.mtx" "$dir/$name.mtx"
         rm -rf "$tmp"
     fi
-    echo "$sha  $dir/$name.mtx" | shasum -a 256 -c - > /dev/null
+    echo "$sha  $dir/$name.mtx" | $sha256 -c - > /dev/null
 done
