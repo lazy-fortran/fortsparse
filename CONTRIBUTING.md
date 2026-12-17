@@ -42,3 +42,20 @@ short-circuit evaluation.
 
 Submit a focused pull request on GitHub. It lands through the merge queue as
 one squashed commit once the checks of `.github/ci/check` pass.
+
+## Errors and derivatives
+
+- Code that a solve or an operation can reach never calls `stop` or
+  `error stop`. A failure travels back as a status, Go style: the last dummy
+  argument is the status, the caller checks it right after the call and
+  returns at once, so the first failure is the one reported.
+- Operations called from C or Python report the fortad codes: 0 success,
+  1 invalid input, 2 not converged, 3 singular, 4 derivative unavailable,
+  5 internal.
+- A failed value is never differentiated. Where the value exists but its
+  derivative does not, for example at a kink, the code is 4. A derivative is
+  never returned as a silent zero or NaN.
+- Error estimates and residual norms are outputs, not statuses.
+- The plain-argument routines for fortad call rules (`fortsparse_csc_solve`
+  and its derivatives) add into adjoint outputs and report through their
+  status argument, mapping fortsparse statuses to the codes above.
