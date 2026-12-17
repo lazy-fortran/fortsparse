@@ -21,7 +21,7 @@
 !> The fortad rule for a call fortsparse_csc_solve(n, nnz, col_ptr, row_idx,
 !> val, b, x, info), arguments $1 to $8:
 !>
-!>     fortsparse_csc_solve:8:call fortsparse_csc_solve_tangent($1, $2, $3, $4,
+!>     fortsparse_csc_solve:in,in,in,in,in,in,out,inout:call fortsparse_csc_solve_tangent($1, $2, $3, $4,
 !>     $5, $7, $5d, $6d, $7d, $8)|call fortsparse_csc_solve_adjoint($1, $2,
 !>     $3, $4, $5, $7, $7b, $5b, $6b, $8)
 
