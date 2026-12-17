@@ -3,7 +3,8 @@ program test_fortsparse_csc_rule
     !! tridiagonal 50 x 50 matrix: the solve against its residual, the
     !! tangent against central differences, the adjoint identity
     !! <x_b, x_d> = <b_b, b_d> + <val_b, val_d>, the adjoint adding to its
-    !! outputs, and NaN outputs for a singular matrix.
+    !! outputs, status 3 with NaN outputs for a singular matrix, and that a
+    !! call entered with a failure keeps it.
     use, intrinsic :: iso_fortran_env, only: error_unit
     use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
     use fortsparse, only: dp
@@ -12,7 +13,7 @@ program test_fortsparse_csc_rule
     implicit none
 
     integer, parameter :: n = 50
-    integer :: col_ptr(n + 1), nnz, i, j, k, failures
+    integer :: col_ptr(n + 1), nnz, i, j, k, failures, info
     integer, allocatable :: row_idx(:)
     real(dp), allocatable :: val(:), val_d(:), val_b(:), val_plus(:), val_minus(:)
     real(dp) :: b(n), b_d(n), x(n), x_d(n), x_b(n), b_b(n), r(n)
@@ -46,7 +47,9 @@ program test_fortsparse_csc_rule
         x_b(i) = 1.0_dp + sin(0.1_dp*i)
     end do
 
-    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val, b, x)
+    info = 0
+
+    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val, b, x, info)
     r = -b
     do j = 1, n
         do k = col_ptr(j), col_ptr(j + 1) - 1
@@ -55,28 +58,39 @@ program test_fortsparse_csc_rule
     end do
     call check(maxval(abs(r)) <= 1.0e-13_dp, "solve residual")
 
-    call fortsparse_csc_solve_tangent(n, nnz, col_ptr, row_idx, val, x, val_d, b_d, x_d)
+    info = 0
+
+    call fortsparse_csc_solve_tangent(n, nnz, col_ptr, row_idx, val, x, val_d, b_d, x_d, info)
     h = 1.0e-6_dp
     val_plus = val + h*val_d
     val_minus = val - h*val_d
-    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val_plus, b + h*b_d, x_plus)
-    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val_minus, b - h*b_d, x_minus)
+    info = 0
+    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val_plus, b + h*b_d, x_plus, info)
+    info = 0
+    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val_minus, b - h*b_d, x_minus, info)
     call check(maxval(abs(x_d - (x_plus - x_minus)/(2*h))) <= 1.0e-8_dp, &
         "tangent against central differences")
 
     b_b = 0.0_dp
     val_b = 0.0_dp
-    call fortsparse_csc_solve_adjoint(n, nnz, col_ptr, row_idx, val, x, x_b, val_b, b_b)
+    info = 0
+    call fortsparse_csc_solve_adjoint(n, nnz, col_ptr, row_idx, val, x, x_b, val_b, b_b, info)
     lhs = dot_product(x_b, x_d)
     rhs = dot_product(b_b, b_d) + dot_product(val_b, val_d)
     call check(abs(lhs - rhs) <= 1.0e-12_dp*abs(lhs), "adjoint identity")
-    call fortsparse_csc_solve_adjoint(n, nnz, col_ptr, row_idx, val, x, x_b, val_b, b_b)
+    info = 0
+    call fortsparse_csc_solve_adjoint(n, nnz, col_ptr, row_idx, val, x, x_b, val_b, b_b, info)
     call check(abs(dot_product(b_b, b_d) + dot_product(val_b, val_d) - 2*rhs) <= &
         1.0e-12_dp*abs(rhs), "adjoint adds to its outputs")
 
     val = 0.0_dp
-    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val, b, x)
-    call check(all(ieee_is_nan(x)), "singular matrix gives NaN, not a number")
+    info = 0
+    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val, b, x, info)
+    call check(info == 3 .and. all(ieee_is_nan(x)), "singular matrix gives status 3 and NaN")
+    info = 2
+    val = 1.0_dp
+    call fortsparse_csc_solve(n, nnz, col_ptr, row_idx, val, b, x, info)
+    call check(info == 2 .and. all(ieee_is_nan(x)), "an earlier failure is kept")
 
     if (failures > 0) error stop 1
     print '(a)', "test_fortsparse_csc_rule: all checks passed"
