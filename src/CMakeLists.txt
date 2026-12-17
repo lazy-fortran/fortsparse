@@ -21,6 +21,7 @@ target_sources(fortsparse PRIVATE
     fortsparse_memory.f90
     fortsparse_native_c_api.f90
     fortsparse_solver.F90
+    fortsparse_csc_rule.f90
     fortsparse_status.f90
     fortsparse_triangle.f90
     fortsparse_version.f90
