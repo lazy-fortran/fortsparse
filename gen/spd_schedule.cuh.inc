@@ -55,11 +55,14 @@ __device__ __forceinline__ void spd_schur_scatter_entry(
 }
 
 // Bounded host-workflow solve tile: one cooperative block owns one panel.
-// Tail rows belong to strictly later levels; only forward scatters need atomics.
+// Tail rows belong to strictly later levels. The negative tail products go to
+// the panel's own slots of `contributions` (leading dimension slot_count);
+// a separate gather adds them to the RHS in a fixed order, without atomics.
 // Arithmetic uses the same generated update/divide leaves as the CPU reference.
 __device__ __forceinline__ void spd_forward_solve_schedule(
     const double *factor, int width, int rows, int lda, const int *tail_rows,
-    int first, double *rhs, int ldrhs, int nrhs, const int *info)
+    int first, double *rhs, int ldrhs, int nrhs, double *contributions,
+    std::size_t slot_count, const int *info)
 {
     __shared__ double values[128*8];
     if (*info != 0) return;
@@ -93,7 +96,7 @@ __device__ __forceinline__ void spd_forward_solve_schedule(
         for (int j = 0; j < width; ++j)
             spd_update_value(contribution, factor[width+i+static_cast<std::size_t>(j)*lda],
                              values[j+128*r], &contribution);
-        atomicAdd(rhs+tail_rows[i]-1+static_cast<std::size_t>(r)*ldrhs, contribution);
+        contributions[i+static_cast<std::size_t>(r)*slot_count] = contribution;
     }
 }
 

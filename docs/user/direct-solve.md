@@ -111,8 +111,8 @@ lib.fortsparse_spd_plan_destroy(plan.value)
 
 A call is ordered after the work on the caller's stream and returns once
 the factorization has finished, since a nonpositive pivot is its status 3.
-Wrong extents or arrays on another device give 1, CUDA failures 5. One plan serves one call at a time. The factorization adds some
-updates atomically, so repeated calls agree to rounding, not in every bit.
+Wrong extents or arrays on another device give 1, CUDA failures 5. One plan serves one call at a time. Repeated calls give the same
+bits.
 
 ## Plain-argument solve for C, Python and fortad
 
