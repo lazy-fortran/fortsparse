@@ -98,14 +98,21 @@ the stored value \(v_k\) of an off-diagonal entry \((i, j)\) is both
 The ordering and analysis of the pattern are done once, on the host, in a
 plan. Each call scatters the values on the device, factors and solves:
 
+The CUDA build makes the loadable library `libfortsparse_spd_solve_op.so`.
+With `-DFORTSPARSE_XLA_FFI_INCLUDE_DIR=$(python -c 'import jax.ffi;
+print(jax.ffi.include_dir())')` it also holds the XLA FFI handlers through
+which JAX calls the operation:
+
 ```python
-import ctypes, fortad, fortad.warp
-lib = ctypes.CDLL("libfortsparse_op.so")       # a shared build of fortsparse
+import ctypes, fortad, fortad.jax, fortad.warp
+path = "libfortsparse_spd_solve_op.so"
+lib = ctypes.CDLL(path)
 plan = ctypes.c_int64()
 lib.fortsparse_spd_plan_create(n, nnz, col_ptr_ptr, row_idx_ptr, 0,
                                ctypes.byref(plan), message, 256)
-solve = fortad.warp.function(fortad.load("libfortsparse_op.so").op("fortsparse_spd_solve"))
-x = solve(values, b, plan=plan.value)        # wp.array on cuda:0
+op = fortad.load(path).op("fortsparse_spd_solve")
+x = fortad.warp.function(op)(values, b, plan=plan.value)   # wp.array on cuda:0
+g = jax.grad(lambda v: jnp.sum(w*fortad.jax.function(op)(v, b, plan=plan.value)))(v)
 lib.fortsparse_spd_plan_destroy(plan.value)
 ```
 

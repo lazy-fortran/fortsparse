@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The CUDA build makes `libfortsparse_spd_solve_op.so`, which Python loads
+  through fortad. With `FORTSPARSE_XLA_FFI_INCLUDE_DIR` it holds the XLA FFI
+  handlers of the CUDA SPD solve, so `fortad.jax` runs it under `jit` and
+  `grad`.
 - The CUDA SPD factorization and solve add no floating-point value
   atomically, so a repeated factorization or solve gives the same bits. Thin
   updates of a level run in rounds with one source per destination panel; the

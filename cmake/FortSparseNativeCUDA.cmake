@@ -11,6 +11,24 @@ target_include_directories(fortsparse PRIVATE ${PROJECT_SOURCE_DIR}/src/generate
 target_link_libraries(fortsparse PUBLIC CUDA::cudart CUDA::cublas)
 set_target_properties(fortsparse PROPERTIES CUDA_STANDARD 14 CUDA_STANDARD_REQUIRED ON)
 
+# A loadable library with the CUDA SPD solve operation, for Python through
+# fortad; with FORTSPARSE_XLA_FFI_INCLUDE_DIR (jax.ffi.include_dir()) it also
+# holds the XLA FFI handlers that fortad.jax registers.
+set(FORTSPARSE_XLA_FFI_INCLUDE_DIR "" CACHE PATH
+    "jax.ffi.include_dir(), to build the XLA FFI handlers of the CUDA SPD solve")
+add_library(fortsparse_spd_solve_op SHARED ${PROJECT_SOURCE_DIR}/src/native/fsparse_spd_solve_op_link.c)
+# All of the static library, then its own dependencies.
+target_link_libraries(fortsparse_spd_solve_op PRIVATE
+    -Wl,--whole-archive fortsparse -Wl,--no-whole-archive fortsparse)
+if(FORTSPARSE_XLA_FFI_INCLUDE_DIR)
+    target_sources(fortsparse_spd_solve_op PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/native/fsparse_spd_solve_ffi.cu)
+    target_include_directories(fortsparse_spd_solve_op PRIVATE
+        ${PROJECT_SOURCE_DIR}/include ${FORTSPARSE_XLA_FFI_INCLUDE_DIR})
+    set_target_properties(fortsparse_spd_solve_op PROPERTIES
+        CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+endif()
+
 function(fortsparse_add_cuda_tests)
     add_test(NAME test_fortsparse_native_cuda_contract
         COMMAND test_fortsparse_native --cuda)
@@ -58,6 +76,18 @@ function(fortsparse_add_cuda_tests)
         COMMAND test_fortsparse_native_cuda_memory)
     set_tests_properties(test_fortsparse_native_cuda_memory PROPERTIES
         LABELS "native;cuda;fast" TIMEOUT 60)
+    # fortad.jax (and fortad.warp, if present) through the shared library.
+    if(FORTSPARSE_XLA_FFI_INCLUDE_DIR)
+        find_package(Python3 COMPONENTS Interpreter)
+        if(Python3_FOUND)
+            add_test(NAME test_fortsparse_spd_solve_python
+                COMMAND ${Python3_EXECUTABLE}
+                    ${PROJECT_SOURCE_DIR}/test-cmake/cuda/test_fortsparse_spd_solve_python.py
+                    $<TARGET_FILE:fortsparse_spd_solve_op>)
+            set_tests_properties(test_fortsparse_spd_solve_python PROPERTIES
+                LABELS "native;cuda" TIMEOUT 300 SKIP_RETURN_CODE 77)
+        endif()
+    endif()
     add_executable(test_fortsparse_native_cuda_binding
         ${PROJECT_SOURCE_DIR}/test-cmake/cuda/test_fortsparse_native_cuda_binding.f90)
     target_link_libraries(test_fortsparse_native_cuda_binding PRIVATE fortsparse)
