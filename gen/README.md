@@ -66,14 +66,14 @@ dot product and mapped scatter, avoiding product scratch and a second launch.
 Native GPU setup computes dependency levels from every actual source-to-
 destination update edge, rejecting non-forward edges. Stable panel IDs are
 grouped by level. Each level factors all thin panels with one cooperative
-block per panel, then accumulates their mapped updates in one tiled grid;
+block per panel, then accumulates their mapped updates in tiled grids;
 wide panels keep serial cuBLAS operations on the same stream. Every update
 targets a strictly later level. The generated negative-dot increment feeds
-both the original serial scatter and the level scatter. Concurrent thin
-sources use FP64 atomic addition, so the reduction order is hardware dependent
-and bitwise reproducibility is not promised. Independent original-matrix
-residual checks remain the accuracy criterion; this is no mixed-precision
-path. Each factor block uses shared local pivot status and atomically reports
+both the original serial scatter and the level scatter. A level's thin
+updates run in rounds in which every destination panel receives at most one
+source, so they add without atomics and in a fixed order: repeated
+factorizations give the same bits. Independent original-matrix residual
+checks remain the accuracy criterion; this is no mixed-precision path. Each factor block uses shared local pivot status and atomically reports
 failure after its uniform cooperative schedule. Other independent panels may
 have executed when a failure is reported; all failed factor output is discarded.
 Level descriptors and update tiles are retained at setup and counted in device

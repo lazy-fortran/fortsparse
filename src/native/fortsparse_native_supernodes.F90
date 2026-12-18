@@ -1130,8 +1130,7 @@ contains
         integer(c_size_t) :: offset, source_offset
 
         ! All sources in one level are independent. Every update writes to a
-        ! strictly later level. Atomic thin contributions may accumulate in a
-        ! hardware-dependent FP64 order; independent residual checking applies.
+        ! strictly later level, thin ones in rounds of a fixed order.
         do l = 1, size(self%cuda_wide_ptr)-1
             if (code /= 0) exit
             code = spd_cuda_factor_level(self%cuda, int(l-1,c_size_t))

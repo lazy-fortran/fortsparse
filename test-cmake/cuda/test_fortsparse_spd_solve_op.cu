@@ -4,8 +4,7 @@
 //   JVP:    dx against central differences of two value calls
 //   VJP:    adjoint identity <x_bar, dx> = <v_bar, dv> + <b_bar, db>
 //   status: indefinite matrix 3, wrong extents 1, host values 1
-//   repeat: repeated calls agree to rounding; they need not agree in every
-//           bit, because the factorization adds some updates atomically
+//   bits:   repeated calls give the same bits
 // A is the 5-point Laplacian on a 30 x 30 grid with a diagonal of at least 4.1,
 // given by its lower triangle.
 #include <cuda_runtime.h>
@@ -101,16 +100,6 @@ double dot(const std::vector<double> &a, const std::vector<double> &b)
 
 double norm(const std::vector<double> &a) { return std::sqrt(dot(a, a)); }
 
-// Largest difference relative to the largest entry of `want`.
-double differ(const std::vector<double> &got, const std::vector<double> &want)
-{
-    double d = 0, w = 0;
-    for (size_t k = 0; k < got.size(); ++k) {
-        d = std::fmax(d, std::fabs(got[k] - want[k]));
-        w = std::fmax(w, std::fabs(want[k]));
-    }
-    return d / w;
-}
 
 std::vector<double> solve(int64_t plan, const Lower &a, const std::vector<double> &v,
                           const std::vector<double> &b)
@@ -169,7 +158,7 @@ int main()
     fd_err /= norm(dx) / std::sqrt(double(n));
     std::printf("jvp: central-difference error %.2e (relative to rms dx)\n", fd_err);
     expect(fd_err < 1e-7, "jvp against central differences");
-    expect(differ(X.host(), x) < 1e-14, "jvp value equals value");
+    expect(X.host() == x, "jvp value equals value, bitwise");
 
     // VJP: adjoint identity.
     need(fortsparse_spd_solve_vjp(ints, in, cot, adj, stream, message, sizeof message), "vjp");
@@ -180,11 +169,12 @@ int main()
     std::printf("vjp: adjoint identity %.17g vs %.17g\n", lhs, rhs);
     expect(std::fabs(lhs - rhs) < 1e-12 * scale, "vjp adjoint identity");
 
-    // Repeated calls agree to rounding.
-    need(fortsparse_spd_solve_vjp(ints, in, cot, adj, stream, message, sizeof message), "vjp");
-    std::printf("vjp repeated: largest relative change %.2e, %.2e\n", differ(VB.host(), vb),
-                differ(BB.host(), bb));
-    expect(differ(VB.host(), vb) < 1e-14 && differ(BB.host(), bb) < 1e-14, "vjp repeatable");
+    // Repeated calls give the same bits.
+    for (int repeat = 0; repeat < 5; ++repeat) {
+        need(fortsparse_spd_solve_vjp(ints, in, cot, adj, stream, message, sizeof message),
+             "vjp");
+        expect(VB.host() == vb && BB.host() == bb, "vjp repeatable bitwise");
+    }
 
     // Statuses.
     std::vector<double> indefinite(a.values);
@@ -203,8 +193,7 @@ int main()
     expect(fortsparse_spd_solve_value(ints, host_in, out, stream, message, sizeof message) == 1,
            "host values are status 1");
     // After an indefinite matrix the next valid call factors again.
-    expect(differ(solve(plan, a, a.values, b), x) < 1e-14,
-           "recovers after a failed factorization");
+    expect(solve(plan, a, a.values, b) == x, "recovers after a failed factorization");
 
     size_t required = 0;
     expect(fortsparse_spd_solve_describe(nullptr, 0, &required) == 1, "describe size");
