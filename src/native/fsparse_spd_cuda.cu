@@ -917,3 +917,110 @@ extern "C" size_t fsparse_spd_cuda_allocated_bytes(void *context)
     auto *ctx = static_cast<Context*>(context);
     return ctx ? size_t(ctx->memory.current_bytes) : 0;
 }
+
+namespace {
+__global__ void load_values(double *arena, const double *values, const int64_t *positions,
+                            size_t count)
+{
+    for (size_t k = blockIdx.x * size_t(blockDim.x) + threadIdx.x; k < count;
+         k += size_t(gridDim.x) * blockDim.x)
+        arena[positions[k]] = values[k];
+}
+
+template <bool gather>
+__global__ void permute_rhs(double *arena, int n, int nrhs, const int *perm,
+                            double *vector, int ld)
+{
+    const size_t total = size_t(n) * nrhs;
+    for (size_t k = blockIdx.x * size_t(blockDim.x) + threadIdx.x; k < total;
+         k += size_t(gridDim.x) * blockDim.x) {
+        const size_t i = k % n, j = k / n;
+        double &external = vector[size_t(perm[i]) + j * size_t(ld)];
+        if (gather) arena[k] = external;
+        else external = arena[k];
+    }
+}
+
+unsigned grid_for(size_t count)
+{
+    const size_t blocks = (count + 255) / 256;
+    return unsigned(blocks < 4096 ? (blocks > 0 ? blocks : 1) : 4096);
+}
+
+int permute(void *context, size_t offset, int n, int nrhs, const int *perm,
+            double *vector, int ld, bool gather)
+{
+    auto *ctx = static_cast<Context*>(context);
+    if (!ctx || n < 0 || nrhs < 0 || ld < n || (n > 0 && nrhs > 0 && (!perm || !vector)) ||
+        !matrix_fits(ctx, offset, n > 0 ? n : 1, n, nrhs)) return -1;
+    if (n == 0 || nrhs == 0) return 0;
+    int result = activate(ctx);
+    if (result) return result;
+    const size_t total = size_t(n) * nrhs;
+    if (gather)
+        permute_rhs<true><<<grid_for(total), 256, 0, ctx->stream>>>(
+            ctx->arena + offset, n, nrhs, perm, vector, ld);
+    else
+        permute_rhs<false><<<grid_for(total), 256, 0, ctx->stream>>>(
+            ctx->arena + offset, n, nrhs, perm, vector, ld);
+    return cudaGetLastError();
+}
+
+int order_streams(cudaStream_t before, cudaStream_t after)
+{
+    cudaEvent_t event;
+    int result = cudaEventCreateWithFlags(&event, cudaEventDisableTiming);
+    if (result) return result;
+    result = cudaEventRecord(event, before);
+    if (!result) result = cudaStreamWaitEvent(after, event, 0);
+    // The wait keeps its own reference; destroying the event now is allowed.
+    const int destroyed = cudaEventDestroy(event);
+    return result ? result : destroyed;
+}
+}  // namespace
+
+extern "C" int fsparse_spd_cuda_load_device_values(void *context, size_t numeric_count,
+                                                   const double *values,
+                                                   const int64_t *positions, size_t count)
+{
+    auto *ctx = static_cast<Context*>(context);
+    if (!fits(ctx, 0, numeric_count) || (count && (!values || !positions))) return -1;
+    ctx->factor_ready = false;
+    int result = activate(ctx);
+    if (result) return result;
+    if (numeric_count) {
+        result = cudaMemsetAsync(ctx->arena, 0, numeric_count * sizeof(double), ctx->stream);
+        if (result) return result;
+    }
+    if (!count) return 0;
+    load_values<<<grid_for(count), 256, 0, ctx->stream>>>(ctx->arena, values, positions, count);
+    return cudaGetLastError();
+}
+
+extern "C" int fsparse_spd_cuda_gather_rhs(void *context, size_t offset, int n, int nrhs,
+                                           const int *perm, const double *b, int ldb)
+{
+    return permute(context, offset, n, nrhs, perm, const_cast<double *>(b), ldb, true);
+}
+
+extern "C" int fsparse_spd_cuda_scatter_rhs(void *context, size_t offset, int n, int nrhs,
+                                            const int *perm, double *x, int ldx)
+{
+    return permute(context, offset, n, nrhs, perm, x, ldx, false);
+}
+
+extern "C" int fsparse_spd_cuda_wait_for(void *context, void *stream)
+{
+    auto *ctx = static_cast<Context*>(context);
+    int result = activate(ctx);
+    if (result) return result;
+    return order_streams(static_cast<cudaStream_t>(stream), ctx->stream);
+}
+
+extern "C" int fsparse_spd_cuda_release_to(void *context, void *stream)
+{
+    auto *ctx = static_cast<Context*>(context);
+    int result = activate(ctx);
+    if (result) return result;
+    return order_streams(ctx->stream, static_cast<cudaStream_t>(stream));
+}

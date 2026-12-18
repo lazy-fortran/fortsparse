@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `include/fortsparse_spd_solve_op.h`: the real SPD solve on CUDA device
+  memory as a differentiable fortad operation (`fortad.op.v2`), for JAX,
+  PyTorch and NVIDIA Warp without host copies. A plan holds the ordering and
+  analysis of the lower-triangle pattern; each call factors on the device.
 - The native supernodal LU no longer keeps an assembly map after its first
   factorization: the map (`4(n+1)+12 nnz` bytes, 19 % of a retained factor on
   a coupled-MHD Jacobian) is built by the first `sparse_refactor` of the same

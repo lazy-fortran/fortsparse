@@ -78,6 +78,42 @@ stored entries of `a`. The calls differentiate the solve, not the assembly of
 \(A\). The real calls work with every direct backend. Complex matrices use the
 same calls with \(A^H \bar{b} = \bar{x}\) and \(\bar{A}_{ij} = -\bar{b}_i \overline{x_j}\).
 
+## Differentiable solve on the GPU
+
+With `FORTSPARSE_ENABLE_NATIVE_CUDA`, `include/fortsparse_spd_solve_op.h`
+gives the real SPD solve on CUDA device memory as an operation in the form
+of [fortad](https://github.com/lazy-fortran/fortad)'s `fortad.op.v2`. JAX,
+PyTorch and NVIDIA Warp then call it through fortad's Python package without
+copies to the host. \(A\) is its lower triangle in zero-based CSC form, so
+the stored value \(v_k\) of an off-diagonal entry \((i, j)\) is both
+\(A_{ij}\) and \(A_{ji}\):
+
+\[
+\dot{x} = A^{-1}(\dot{b} - \dot{A} x), \qquad
+\bar{b} = A^{-1}\bar{x}, \qquad
+\bar{v}_k = -(\bar{b}_i x_j + \bar{b}_j x_i)\ (i \ne j), \quad
+\bar{v}_k = -\bar{b}_i x_i\ (i = j).
+\]
+
+The ordering and analysis of the pattern are done once, on the host, in a
+plan. Each call scatters the values on the device, factors and solves:
+
+```python
+import ctypes, fortad, fortad.warp
+lib = ctypes.CDLL("libfortsparse_op.so")       # a shared build of fortsparse
+plan = ctypes.c_int64()
+lib.fortsparse_spd_plan_create(n, nnz, col_ptr_ptr, row_idx_ptr, 0,
+                               ctypes.byref(plan), message, 256)
+solve = fortad.warp.function(fortad.load("libfortsparse_op.so").op("fortsparse_spd_solve"))
+x = solve(values, b, plan=plan.value)        # wp.array on cuda:0
+lib.fortsparse_spd_plan_destroy(plan.value)
+```
+
+A call is ordered after the work on the caller's stream and returns once
+the factorization has finished, since a nonpositive pivot is its status 3.
+Wrong extents or arrays on another device give 1, CUDA failures 5. One plan serves one call at a time. The factorization adds some
+updates atomically, so repeated calls agree to rounding, not in every bit.
+
 ## Plain-argument solve for C, Python and fortad
 
 `fortsparse_csc_solve` and its derivatives take plain arrays instead of
