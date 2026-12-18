@@ -39,6 +39,8 @@ module fortsparse_native_cuda
         integer(c_size_t) :: source, destination
     end type spd_cuda_level_task
     public :: spd_cuda_create_deferred, spd_cuda_prepare_blas, spd_cuda_front_factor
+    public :: spd_cuda_load_device_values, spd_cuda_gather_rhs, spd_cuda_scatter_rhs
+    public :: spd_cuda_wait_for, spd_cuda_release_to
 
     interface
         integer(c_int) function spd_cuda_create_deferred_limited(context, device, &
@@ -252,6 +254,41 @@ module fortsparse_native_cuda
             integer(c_int), value :: ldl, ldr, m, n, k
             integer(c_int), value :: destination_rows, destination_columns
         end function spd_cuda_schur_scatter
+
+        integer(c_int) function spd_cuda_load_device_values(context, numeric_count, values, &
+            positions, count) bind(C, name='fsparse_spd_cuda_load_device_values')
+            import :: c_ptr, c_int, c_size_t
+            type(c_ptr), value :: context, values, positions
+            integer(c_size_t), value :: numeric_count, count
+        end function spd_cuda_load_device_values
+
+        integer(c_int) function spd_cuda_gather_rhs(context, offset, n, nrhs, perm, b, ldb) &
+            bind(C, name='fsparse_spd_cuda_gather_rhs')
+            import :: c_ptr, c_int, c_size_t
+            type(c_ptr), value :: context, perm, b
+            integer(c_size_t), value :: offset
+            integer(c_int), value :: n, nrhs, ldb
+        end function spd_cuda_gather_rhs
+
+        integer(c_int) function spd_cuda_scatter_rhs(context, offset, n, nrhs, perm, x, ldx) &
+            bind(C, name='fsparse_spd_cuda_scatter_rhs')
+            import :: c_ptr, c_int, c_size_t
+            type(c_ptr), value :: context, perm, x
+            integer(c_size_t), value :: offset
+            integer(c_int), value :: n, nrhs, ldx
+        end function spd_cuda_scatter_rhs
+
+        integer(c_int) function spd_cuda_wait_for(context, stream) &
+            bind(C, name='fsparse_spd_cuda_wait_for')
+            import :: c_ptr, c_int
+            type(c_ptr), value :: context, stream
+        end function spd_cuda_wait_for
+
+        integer(c_int) function spd_cuda_release_to(context, stream) &
+            bind(C, name='fsparse_spd_cuda_release_to')
+            import :: c_ptr, c_int
+            type(c_ptr), value :: context, stream
+        end function spd_cuda_release_to
     end interface
 #else
     logical, parameter :: native_cuda_available = .false.
