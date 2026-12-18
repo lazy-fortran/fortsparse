@@ -4,7 +4,8 @@
 # CUDA is enabled in the root before creating src/ so that directory inherits
 # the language's compile rules. The optional target is configured here.
 target_sources(fortsparse PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/native/fsparse_spd_cuda.cu)
+    ${PROJECT_SOURCE_DIR}/src/native/fsparse_spd_cuda.cu
+    ${PROJECT_SOURCE_DIR}/src/native/fsparse_spd_solve_op.cu)
 target_compile_definitions(fortsparse PRIVATE FORTSPARSE_HAVE_NATIVE_CUDA)
 target_include_directories(fortsparse PRIVATE ${PROJECT_SOURCE_DIR}/src/generated)
 target_link_libraries(fortsparse PUBLIC CUDA::cudart CUDA::cublas)
@@ -25,7 +26,7 @@ function(fortsparse_add_cuda_tests)
         LABELS "native;cuda;fast" TIMEOUT 60)
     foreach(test IN ITEMS test_fortsparse_spd_cuda_leaves test_fortsparse_spd_cuda
             test_fortsparse_spd_cuda_thin_panel test_fortsparse_spd_cuda_levels
-            test_fortsparse_spd_cuda_solve)
+            test_fortsparse_spd_cuda_solve test_fortsparse_spd_solve_op)
         add_executable(${test} ${PROJECT_SOURCE_DIR}/test-cmake/cuda/${test}.cu)
         target_link_libraries(${test} PRIVATE fortsparse)
         target_include_directories(${test} PRIVATE

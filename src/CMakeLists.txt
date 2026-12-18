@@ -58,6 +58,7 @@ target_sources(fortsparse PRIVATE
     native/fortsparse_native_cuda.F90
     native/fortsparse_native_supernode_schedule.F90
     native/fortsparse_native_supernodes.F90
+    native/fortsparse_spd_solve_op.F90
     native/fortsparse_native_slu.F90
     native/fortsparse_native_slu_z_factor.F90
     native/fortsparse_native_slu_z_solve.F90

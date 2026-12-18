@@ -17,7 +17,7 @@ module fortsparse_native_supernodes
         supernode_partition, supernode_gather_rows, supernode_charge
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_c_binding, only: c_ptr, c_null_ptr, c_associated, &
-        c_int, c_size_t, c_loc
+        c_int, c_size_t, c_loc, c_int64_t
 #ifdef FORTSPARSE_HAVE_NATIVE_CUDA
     use fortsparse_native_cuda, only: spd_cuda_create_deferred_limited, spd_cuda_destroy, &
         spd_cuda_memory, spd_cuda_memory_stats, &
@@ -28,7 +28,9 @@ module fortsparse_native_supernodes
         spd_cuda_scatter_update, spd_cuda_schur_task, &
         spd_cuda_host_plan_bytes, spd_cuda_level_panel, spd_cuda_level_task, &
         spd_cuda_set_levels, spd_cuda_factor_level, spd_cuda_update_level, &
-        spd_cuda_set_solve_plan, spd_cuda_solve
+        spd_cuda_set_solve_plan, spd_cuda_solve, &
+        spd_cuda_load_device_values, spd_cuda_gather_rhs, spd_cuda_scatter_rhs, &
+        spd_cuda_wait_for, spd_cuda_release_to
 #endif
     !$ use omp_lib, only: omp_get_num_threads
     implicit none
@@ -90,6 +92,11 @@ module fortsparse_native_supernodes
         procedure :: memory_bytes
         procedure :: has_device_context
         procedure :: finish_copy
+        procedure :: device_positions
+        procedure :: factor_device
+        procedure :: solve_device
+        procedure :: device_wait_for
+        procedure :: device_release_to
         final :: finalize_supernodes
     end type supernodes_t
 
@@ -1101,9 +1108,7 @@ contains
     subroutine factor_cuda(self, status)
         class(supernodes_t), intent(inout) :: self
         type(fortsparse_status_t), intent(out) :: status
-        integer :: s, u, m, w, m2, dest, l, member
-        integer(c_int) :: code, info, ignored
-        integer(c_size_t) :: offset, source_offset
+        integer(c_int) :: code
         real(dp), pointer, contiguous :: host(:)
 
         host => self%host_values
@@ -1111,6 +1116,19 @@ contains
         if (code == 0 .and. self%numeric_count > 0) &
             code = spd_cuda_upload(self%cuda, 0_c_size_t, c_loc(host), &
                 self%numeric_count)
+        call factor_cuda_levels(self, code, status)
+    end subroutine factor_cuda
+
+    subroutine factor_cuda_levels(self, code, status)
+        ! Factor the panels already in the device arena, after the pending
+        ! status `code` of loading them.
+        class(supernodes_t), intent(inout) :: self
+        integer(c_int), intent(inout) :: code
+        type(fortsparse_status_t), intent(out) :: status
+        integer :: s, u, m, w, m2, dest, l, member
+        integer(c_int) :: info, ignored
+        integer(c_size_t) :: offset, source_offset
+
         ! All sources in one level are independent. Every update writes to a
         ! strictly later level. Atomic thin contributions may accumulate in a
         ! hardware-dependent FP64 order; independent residual checking applies.
@@ -1163,7 +1181,7 @@ contains
         ! factors stay on device; host_values remains the assembly input.
         call cuda_status(code, status)
         self%ready = code == 0
-    end subroutine factor_cuda
+    end subroutine factor_cuda_levels
 
     subroutine solve_cuda_tile(self, host, nrhs, status)
         class(supernodes_t), intent(inout) :: self
@@ -1202,6 +1220,136 @@ contains
         call status_set(status, status_code, message)
     end subroutine cuda_status
 #endif
+
+    subroutine device_positions(self, rows, cols, positions, status)
+        ! Arena offsets, counted from 0, of the factor entries (rows(k),
+        ! cols(k)) of the analysed matrix, rows(k) >= cols(k), one-based.
+        class(supernodes_t), intent(in) :: self
+        integer, intent(in) :: rows(:), cols(:)
+        integer(c_int64_t), intent(out) :: positions(:)
+        type(fortsparse_status_t), intent(out) :: status
+        integer, allocatable :: owner(:)
+        integer :: k, s, j, lo, hi, mid, ierr
+
+        positions = -1_c_int64_t
+        call status_set(status, FORTSPARSE_NOT_FACTORED, 'supernode analysis unavailable')
+        if (.not. allocated(self%panels)) return
+        call status_set(status, FORTSPARSE_INVALID_MATRIX, 'entry outside the analysed pattern')
+        if (size(cols) /= size(rows) .or. size(positions) /= size(rows)) return
+        allocate (owner(self%n), stat=ierr)
+        if (ierr /= 0) then
+            call status_set(status, FORTSPARSE_OUT_OF_MEMORY, 'supernode position map')
+            return
+        end if
+        owner = 0
+        do s = 1, self%node_count
+            owner(self%panels(s)%first:self%panels(s)%first+self%panels(s)%width-1) = s
+        end do
+        do k = 1, size(rows)
+            j = cols(k)
+            if (j < 1 .or. j > self%n .or. rows(k) < j .or. rows(k) > self%n) return
+            s = owner(j)
+            if (s == 0) return
+            ! Panel rows ascend, so the row is found by bisection.
+            lo = 1
+            hi = self%panels(s)%m
+            do while (lo < hi)
+                mid = (lo+hi)/2
+                if (self%panels(s)%rows(mid) < rows(k)) then
+                    lo = mid+1
+                else
+                    hi = mid
+                end if
+            end do
+            if (self%panels(s)%rows(lo) /= rows(k)) return
+            positions(k) = int(self%panels(s)%offset, c_int64_t) + &
+                int(j-self%panels(s)%first, c_int64_t)*self%panels(s)%m + (lo-1)
+        end do
+        call status_set(status, FORTSPARSE_OK, '')
+    end subroutine device_positions
+
+    subroutine factor_device(self, values, positions, count, status)
+        ! Factor with values(k) at arena offset positions(k), both in device
+        ! memory of the analysis device, every other factor entry zero.
+        class(supernodes_t), intent(inout) :: self
+        type(c_ptr), intent(in) :: values, positions
+        integer(i8), intent(in) :: count
+        type(fortsparse_status_t), intent(out) :: status
+#ifdef FORTSPARSE_HAVE_NATIVE_CUDA
+        integer(c_int) :: code
+        real(dp) :: started
+
+        self%ready = .false.
+        call status_set(status, FORTSPARSE_NOT_FACTORED, 'no CUDA supernode analysis')
+        if (self%device < 0 .or. .not. c_associated(self%cuda)) return
+        started = seconds()
+        code = spd_cuda_begin_factor(self%cuda)
+        if (code == 0) code = spd_cuda_load_device_values(self%cuda, self%numeric_count, &
+            values, positions, int(count, c_size_t))
+        call factor_cuda_levels(self, code, status)
+        self%numeric_s = seconds()-started
+#else
+        call status_set(status, FORTSPARSE_BACKEND_UNAVAILABLE, 'built without native CUDA')
+#endif
+    end subroutine factor_device
+
+    subroutine solve_device(self, perm, b, ldb, x, ldx, nrhs, status)
+        ! x(perm(i), j) := (A^-1 b(perm(:), j))(i) for j <= nrhs <= 8, with
+        ! the zero-based permutation perm (new to old) and b, x in device
+        ! memory. The work is queued on the context stream.
+        class(supernodes_t), intent(inout) :: self
+        type(c_ptr), intent(in) :: perm, b, x
+        integer, intent(in) :: ldb, ldx, nrhs
+        type(fortsparse_status_t), intent(out) :: status
+#ifdef FORTSPARSE_HAVE_NATIVE_CUDA
+        integer(c_int) :: code
+
+        call status_set(status, FORTSPARSE_NOT_FACTORED, 'supernode factor unavailable')
+        if (.not. self%ready .or. self%device < 0) return
+        call status_set(status, FORTSPARSE_INVALID_MATRIX, 'CUDA solve: 0 <= nrhs <= 8')
+        if (nrhs < 0 .or. nrhs > 8) return
+        code = spd_cuda_gather_rhs(self%cuda, self%numeric_count, int(self%n, c_int), &
+            int(nrhs, c_int), perm, b, int(ldb, c_int))
+        if (code == 0) code = spd_cuda_solve(self%cuda, self%numeric_count, &
+            int(self%n, c_int), int(nrhs, c_int))
+        if (code == 0) code = spd_cuda_scatter_rhs(self%cuda, self%numeric_count, &
+            int(self%n, c_int), int(nrhs, c_int), perm, x, int(ldx, c_int))
+        if (code /= 0) self%ready = .false.
+        call cuda_status(code, status)
+#else
+        call status_set(status, FORTSPARSE_BACKEND_UNAVAILABLE, 'built without native CUDA')
+#endif
+    end subroutine solve_device
+
+    subroutine device_wait_for(self, stream, status)
+        ! Later device work of this context follows the work queued so far on
+        ! the CUDA stream `stream`.
+        class(supernodes_t), intent(inout) :: self
+        type(c_ptr), intent(in) :: stream
+        type(fortsparse_status_t), intent(out) :: status
+#ifdef FORTSPARSE_HAVE_NATIVE_CUDA
+        call status_set(status, FORTSPARSE_NOT_FACTORED, 'no CUDA supernode context')
+        if (.not. c_associated(self%cuda)) return
+        call cuda_status(spd_cuda_wait_for(self%cuda, stream), status)
+#else
+        call status_set(status, FORTSPARSE_BACKEND_UNAVAILABLE, 'built without native CUDA')
+#endif
+    end subroutine device_wait_for
+
+    subroutine device_release_to(self, stream, status)
+        ! Later work on the CUDA stream `stream` follows the device work
+        ! queued so far by this context.
+        class(supernodes_t), intent(inout) :: self
+        type(c_ptr), intent(in) :: stream
+        type(fortsparse_status_t), intent(out) :: status
+#ifdef FORTSPARSE_HAVE_NATIVE_CUDA
+        call status_set(status, FORTSPARSE_NOT_FACTORED, 'no CUDA supernode context')
+        if (.not. c_associated(self%cuda)) return
+        call cuda_status(spd_cuda_release_to(self%cuda, stream), status)
+#else
+        call status_set(status, FORTSPARSE_BACKEND_UNAVAILABLE, 'built without native CUDA')
+#endif
+    end subroutine device_release_to
 
     subroutine allocation_error(self, status)
         class(supernodes_t), intent(inout) :: self

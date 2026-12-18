@@ -121,6 +121,21 @@ int fsparse_spd_cuda_schur_product(void *context, size_t c_offset, int ldc,
                                    size_t right_offset, int ldr,
                                    int m, int n, int k);
 size_t fsparse_spd_cuda_allocated_bytes(void *context);
+/* Numeric arena [0, numeric_count) := 0, then arena[positions[k]] = values[k]
+   for k < count. values and positions are device memory. */
+int fsparse_spd_cuda_load_device_values(void *context, size_t numeric_count,
+                                        const double *values, const int64_t *positions,
+                                        size_t count);
+/* arena[offset + i + j n] = b[perm[i] + j ldb] and back, for the zero-based
+   permutation perm (new to old) in device memory; b and x are device memory. */
+int fsparse_spd_cuda_gather_rhs(void *context, size_t offset, int n, int nrhs,
+                                const int *perm, const double *b, int ldb);
+int fsparse_spd_cuda_scatter_rhs(void *context, size_t offset, int n, int nrhs,
+                                 const int *perm, double *x, int ldx);
+/* Order the context stream after the work queued so far on the CUDA stream
+   `stream`, or `stream` after the context stream. Neither call blocks. */
+int fsparse_spd_cuda_wait_for(void *context, void *stream);
+int fsparse_spd_cuda_release_to(void *context, void *stream);
 
 #ifdef __cplusplus
 }
