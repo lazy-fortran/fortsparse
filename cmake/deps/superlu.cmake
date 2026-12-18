@@ -34,7 +34,7 @@ if(NOT TARGET superlu)
 
     FetchContent_Declare(superlu
         GIT_REPOSITORY https://github.com/xiaoyeli/superlu
-        GIT_TAG v7.0.0
+        GIT_TAG v7.0.1
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(superlu)
 
