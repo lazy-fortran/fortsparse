@@ -65,4 +65,13 @@ function(fortsparse_add_cuda_tests)
         COMMAND test_fortsparse_native_cuda_binding)
     set_tests_properties(test_fortsparse_native_cuda_binding PROPERTIES
         LABELS "native;cuda;fast" TIMEOUT 60)
+    # The CUDA tests share one device and its memory: `ctest -j` runs them one
+    # at a time, beside the CPU tests.
+    get_property(defined DIRECTORY ${PROJECT_SOURCE_DIR} PROPERTY TESTS)
+    foreach(test IN LISTS defined)
+        get_test_property(${test} LABELS labels)
+        if("cuda" IN_LIST labels)
+            set_property(TEST ${test} APPEND PROPERTY RESOURCE_LOCK cuda_device)
+        endif()
+    endforeach()
 endfunction()
