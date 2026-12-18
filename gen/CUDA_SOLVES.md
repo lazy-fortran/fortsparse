@@ -16,15 +16,17 @@ later dependency level. A stable counting sort retains descriptors by level.
 Setup temporary ownership/counting arrays are freed before factorization.
 
 In an ascending level, each cooperative block solves its panel's diagonal
-system in shared memory, then scatters the negative trailing product into
-later rows. Different blocks own disjoint panel RHS rows. The strict-level
-condition prevents a scatter from racing a panel RHS read/write in the same
-level. Multiple predecessors can update a later row, so these FP64 scatters
-use atomic addition. In descending levels, every block gathers already solved
-later rows, applies the diagonal transpose solve, and writes only its owned
-rows. Stream order provides the barriers between levels; no inter-block spin
-barrier is needed. Atomic summation order is hardware dependent. Accuracy is
-checked against the original matrix, without a bitwise-reproducibility claim.
+system in shared memory and writes the negative trailing product into the
+panel's own slots of a contribution buffer, one slot per packed tail row and
+RHS column. Different blocks own disjoint panel RHS rows and slots. A second
+kernel of the level then adds, for every row below the level's panels, the
+sum of its slots in panel order. The strict-level condition prevents this
+from racing a panel RHS read/write in the same level. No step uses atomics,
+so repeated solves give the same bits. In descending levels, every block
+gathers already solved later rows, applies the diagonal transpose solve, and
+writes only its owned rows. Stream order provides the barriers between
+levels; no inter-block spin barrier is needed. Accuracy is checked against
+the original matrix.
 
 `fsparse_spd_cuda_set_solve_plan` installs the plan at setup.
 `fsparse_spd_cuda_solve(ctx, rhs_offset, ld, nrhs)` accepts zero through eight
@@ -42,12 +44,15 @@ them. The original host panel allocation remains the assembly input for the
 next refactor. RHS input and answer output are the only solve transfers. This
 is a host-workflow implementation, with no new public device-resident API.
 
-For `P` panels, `T` packed tail row indices and `D` levels, retained additional
-device metadata is `P*sizeof(SolvePanel) + T*sizeof(int)`. The implementation
+For `P` panels, `T` packed tail row indices, `D` levels and `G` forward
+targets (the rows below each level's panels, summed over levels), retained
+additional device memory is `P*sizeof(SolvePanel) + T*sizeof(int)` for the
+plan, `G*sizeof(int) + (G+1+T)*sizeof(size_t)` for the gather lists and
+`8*T` doubles of contribution slots. The implementation
 reports these actual types through its allocation counter. Host launch
 metadata is `capacity(solve_levels)*sizeof(SolveLevel)` plus the enlarged
 context, also counted. On the current 64-bit ABI the descriptor sizes are
-40 and 16 bytes. The arena reserves `max(existing_factor_scratch, 8*n)` doubles
+40 and 32 bytes. The arena reserves `max(existing_factor_scratch, 8*n)` doubles
 after the factor region, rather than adding a separate RHS allocation. Each
 block has a bounded `128*8`-double shared tile. CUDA runtime/vendor internal
 allocation is separate from these attributed counts; no strict memory-budget

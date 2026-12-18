@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- The CUDA SPD factorization and solve add no floating-point value
+  atomically, so a repeated factorization or solve gives the same bits. Thin
+  updates of a level run in rounds with one source per destination panel; the
+  forward solve writes tail products to per-panel slots that a gather sums in
+  panel order. A 2D Laplacian factor and solve takes 3 % (n = 90 000) to 10 %
+  (n = 10 000) longer on an RTX 5060 Ti.
 - `include/fortsparse_spd_solve_op.h`: the real SPD solve on CUDA device
   memory as a differentiable fortad operation (`fortad.op.v2`), for JAX,
   PyTorch and NVIDIA Warp without host copies. A plan holds the ordering and

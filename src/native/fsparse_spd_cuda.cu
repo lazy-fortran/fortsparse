@@ -2,6 +2,7 @@
 #include "fortsparse_spd_leaves.cuh"
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
+#include <algorithm>
 #include <limits>
 #include <new>
 #include <vector>
@@ -17,16 +18,22 @@ struct DeviceTask {
 struct Batch {
     size_t first, count, block_first, blocks;
 };
+// The thin updates of a level run in rounds. In one round every destination
+// panel receives at most one task, so no two threads add to the same entry,
+// and each entry receives its updates in task order on every run.
 struct Level {
     size_t panel_first = 0, panel_count = 0;
-    Batch updates = {};
+    std::vector<Batch> rounds;
 };
 struct SolvePanel {
     fsparse_spd_cuda_level_panel panel;
     size_t row_first;
     int first;
 };
-struct SolveLevel { size_t first, count; };
+// Panels [first, first + count) of a level, and its forward targets
+// [target_first, target_first + target_count): the rows below the level's
+// panels, each summing its contribution slots in panel order.
+struct SolveLevel { size_t first, count, target_first = 0, target_count = 0; };
 struct Context {
     int device;
     size_t capacity;
@@ -46,6 +53,11 @@ struct Context {
     int solve_n = 0;
     size_t solve_panel_count = 0, solve_row_count = 0, solve_factor_end = 0;
     std::vector<SolveLevel> solve_levels;
+    // Forward gather: target rows, slot ranges and slots of every level, and
+    // the per-slot contributions of one solve (solve_row_count x 8).
+    int *gather_rows = nullptr;
+    size_t *gather_ptr = nullptr, *gather_slots = nullptr, gather_count = 0;
+    double *contributions = nullptr;
     DeviceTask *tasks = nullptr;
     size_t task_count = 0;
     std::vector<Batch> batches;
@@ -207,26 +219,58 @@ __global__ void update_level(double *arena, const int *maps,
         arena+t.right_offset, t.ldr, t.m, t.n, t.k,
         arena+t.destination_offset, t.destination_rows, t.destination_columns,
         maps+t.row_map_offset, maps+t.column_map_offset,
-        (block-begin)*blockDim.x+threadIdx.x, true);
+        (block-begin)*blockDim.x+threadIdx.x);
 }
 
 template<bool Forward>
 __global__ void solve_level(double *arena, const SolvePanel *panels, size_t first,
-    const int *rows, double *rhs, int ld, int nrhs, const int *info)
+    const int *rows, double *rhs, int ld, int nrhs, double *contributions,
+    size_t slot_count, const int *info)
 {
     const auto &s = panels[first+blockIdx.x];
     const auto &p = s.panel;
     const int *tail = rows ? rows+s.row_first : nullptr;
     if (Forward)
         spd_forward_solve_schedule(arena+p.offset,p.width,p.rows,p.lda,
-                                  tail,s.first,rhs,ld,nrhs,info);
+                                  tail,s.first,rhs,ld,nrhs,
+                                  contributions+s.row_first,slot_count,info);
     else
         spd_backward_solve_schedule(arena+p.offset,p.width,p.rows,p.lda,
                                    tail,s.first,rhs,ld,nrhs,info);
 }
 
+// Each target row of a level adds the sum of its contribution slots (negative
+// products), in panel order: the forward scatter without atomics, the same on
+// every run.
+__global__ void gather_forward(const int *rows, const size_t *ptr, const size_t *slots,
+    size_t first, size_t count, const double *contributions, size_t slot_count,
+    double *rhs, int ld, int nrhs, const int *info)
+{
+    if (*info != 0) return;
+    const size_t total = count*size_t(nrhs);
+    for (size_t index = blockIdx.x*size_t(blockDim.x)+threadIdx.x; index < total;
+         index += size_t(gridDim.x)*blockDim.x) {
+        const size_t t = first+index%count, r = index/count;
+        double sum = 0.0;
+        for (size_t p = ptr[t]; p < ptr[t+1]; ++p)
+            sum += contributions[slots[p]+r*slot_count];
+        rhs[rows[t]-1+r*size_t(ld)] += sum;
+    }
+}
+
 void clear_solve(Context *ctx)
 {
+    if (ctx->gather_rows) device_release(ctx,ctx->gather_rows,ctx->gather_count*sizeof(int));
+    if (ctx->gather_ptr)
+        device_release(ctx,ctx->gather_ptr,(ctx->gather_count+1)*sizeof(size_t));
+    if (ctx->gather_slots)
+        device_release(ctx,ctx->gather_slots,ctx->solve_row_count*sizeof(size_t));
+    if (ctx->contributions)
+        device_release(ctx,ctx->contributions,ctx->solve_row_count*8*sizeof(double));
+    ctx->gather_rows = nullptr;
+    ctx->gather_ptr = ctx->gather_slots = nullptr;
+    ctx->gather_count = 0;
+    ctx->contributions = nullptr;
     if (ctx->solve_panels)
         device_release(ctx,ctx->solve_panels,ctx->solve_panel_count*sizeof(SolvePanel));
     if (ctx->solve_rows) device_release(ctx,ctx->solve_rows,ctx->solve_row_count*sizeof(int));
@@ -668,26 +712,57 @@ extern "C" int fsparse_spd_cuda_set_levels(void *context,
         }
         std::vector<fsparse_spd_cuda_level_panel> device_panels(thin_count);
         std::vector<DeviceTask> device_tasks(task_count);
-        auto panel_next = panel_ptr, task_next = task_ptr;
+        auto panel_next = panel_ptr;
         for (size_t i = 0; i < panel_count; ++i)
             if (panels[i].width <= 8 && panels[i].width)
                 device_panels[panel_next[panels[i].level]++] = panels[i];
-        for (size_t i = 0; i < task_count; ++i)
-            device_tasks[task_next[panels[tasks[i].source].level]++] = {tasks[i].task,0};
+        // Round of a task: how many earlier tasks (in input order) of its level
+        // have the same destination. Tasks run by level, then round, then
+        // input order.
+        std::vector<size_t> round(task_count), index(task_count);
+        std::vector<size_t> round_count(level_count, 0);
+        for (size_t i = 0; i < task_count; ++i) index[i] = i;
+        auto level_of = [&](size_t i) { return size_t(panels[tasks[i].source].level); };
+        std::sort(index.begin(), index.end(), [&](size_t a, size_t b) {
+            if (level_of(a) != level_of(b)) return level_of(a) < level_of(b);
+            if (tasks[a].destination != tasks[b].destination)
+                return tasks[a].destination < tasks[b].destination;
+            return a < b;
+        });
+        for (size_t k = 0; k < task_count; ++k) {
+            const size_t i = index[k];
+            const bool same = k > 0 && level_of(index[k-1]) == level_of(i) &&
+                tasks[index[k-1]].destination == tasks[i].destination;
+            round[i] = same ? round[index[k-1]]+1 : 0;
+            round_count[level_of(i)] = std::max(round_count[level_of(i)], round[i]+1);
+        }
+        std::sort(index.begin(), index.end(), [&](size_t a, size_t b) {
+            if (level_of(a) != level_of(b)) return level_of(a) < level_of(b);
+            if (round[a] != round[b]) return round[a] < round[b];
+            return a < b;
+        });
+        std::vector<std::vector<size_t>> order(level_count);
+        for (size_t k = 0; k < task_count; ++k) order[level_of(index[k])].push_back(index[k]);
         size_t blocks = 0;
         for (size_t l = 0; l < level_count; ++l) {
-            auto &batch = levels[l].updates;
-            batch = {task_ptr[l],task_ptr[l+1]-task_ptr[l],blocks,0};
-            for (size_t i = task_ptr[l]; i < task_ptr[l+1]; ++i) {
-                const auto &t = device_tasks[i].task;
-                const size_t entries = size_t(t.m)*t.n;
-                const size_t added = entries/256+(entries%256 != 0);
-                if (added > limit-blocks) return -1;
-                blocks += added;
-                if (blocks-batch.block_first > INT_MAX) return -1;
-                device_tasks[i].block_end = blocks;
+            size_t i = task_ptr[l];
+            levels[l].rounds.resize(round_count[l]);
+            for (size_t r = 0, k = 0; r < round_count[l]; ++r) {
+                auto &batch = levels[l].rounds[r];
+                batch = {i,0,blocks,0};
+                for (; k < order[l].size() && round[order[l][k]] == r; ++k, ++i) {
+                    device_tasks[i] = {tasks[order[l][k]].task,0};
+                    const auto &t = device_tasks[i].task;
+                    const size_t entries = size_t(t.m)*t.n;
+                    const size_t added = entries/256+(entries%256 != 0);
+                    if (added > limit-blocks) return -1;
+                    blocks += added;
+                    if (blocks-batch.block_first > INT_MAX) return -1;
+                    device_tasks[i].block_end = blocks;
+                }
+                batch.count = i-batch.first;
+                batch.blocks = blocks-batch.block_first;
             }
-            batch.blocks = blocks-batch.block_first;
         }
         int result = activate(ctx);
         fsparse_spd_cuda_level_panel *uploaded_panels = nullptr;
@@ -737,13 +812,16 @@ extern "C" int fsparse_spd_cuda_update_level(void *context, size_t level)
 {
     auto *ctx = static_cast<Context*>(context);
     if (!ctx || !ctx->factor_batch || level >= ctx->levels.size()) return -1;
-    const auto &item = ctx->levels[level].updates;
-    if (!item.blocks) return 0;
     int result = activate(ctx);
     if (result) return result;
-    update_level<<<static_cast<unsigned>(item.blocks),256,0,ctx->stream>>>(
-        ctx->arena,ctx->maps,ctx->level_tasks,item,ctx->info);
-    return cudaGetLastError();
+    for (const auto &item : ctx->levels[level].rounds) {
+        if (!item.blocks) continue;
+        update_level<<<static_cast<unsigned>(item.blocks),256,0,ctx->stream>>>(
+            ctx->arena,ctx->maps,ctx->level_tasks,item,ctx->info);
+        result = cudaGetLastError();
+        if (result) return result;
+    }
+    return 0;
 }
 
 extern "C" size_t fsparse_spd_cuda_host_plan_bytes(void *context)
@@ -802,6 +880,38 @@ extern "C" int fsparse_spd_cuda_set_solve_plan(void *context, int n,
         auto next = ptr;
         std::vector<SolvePanel> upload(panel_count);
         for (const auto &item : ordered) upload[next[item.panel.level]++] = item;
+        // Forward targets per level: every tail row of the level's panels,
+        // with the slots (tail positions) that add into it, in panel order.
+        std::vector<int> gather_rows;
+        std::vector<size_t> gather_ptr{0}, gather_slots;
+        gather_slots.reserve(row_count);
+        std::vector<size_t> target_index(n, limit);
+        std::vector<std::vector<size_t>> target_slots;
+        for (size_t l = 0; l < level_count; ++l) {
+            levels[l].target_first = gather_rows.size();
+            target_slots.clear();
+            std::vector<int> targets;
+            for (size_t k = ptr[l]; k < ptr[l+1]; ++k) {
+                const auto &item = upload[k];
+                for (int j = 0; j < item.panel.rows-item.panel.width; ++j) {
+                    const int target = tail_rows[item.row_first+j]-1;
+                    if (target_index[target] == limit) {
+                        target_index[target] = targets.size();
+                        targets.push_back(target);
+                        target_slots.emplace_back();
+                    }
+                    target_slots[target_index[target]].push_back(item.row_first+j);
+                }
+            }
+            for (size_t t = 0; t < targets.size(); ++t) {
+                gather_rows.push_back(targets[t]+1);
+                gather_slots.insert(gather_slots.end(), target_slots[t].begin(),
+                                    target_slots[t].end());
+                gather_ptr.push_back(gather_slots.size());
+                target_index[targets[t]] = limit;
+            }
+            levels[l].target_count = gather_rows.size()-levels[l].target_first;
+        }
         int result = activate(ctx);
         if (result) return result;
         SolvePanel *device_panels = nullptr;
@@ -812,13 +922,40 @@ extern "C" int fsparse_spd_cuda_set_solve_plan(void *context, int n,
             panel_count*sizeof(SolvePanel),cudaMemcpyHostToDevice,ctx->stream);
         if (!result && row_count) result = cudaMemcpyAsync(device_rows,tail_rows,
             row_count*sizeof(int),cudaMemcpyHostToDevice,ctx->stream);
+        const size_t gather_count = gather_rows.size();
+        int *device_gather_rows = nullptr;
+        size_t *device_gather_ptr = nullptr, *device_gather_slots = nullptr;
+        double *device_contributions = nullptr;
+        if (!result && gather_count)
+            result = device_allocate(ctx,&device_gather_rows,gather_count);
+        if (!result) result = device_allocate(ctx,&device_gather_ptr,gather_count+1);
+        if (!result && row_count) result = device_allocate(ctx,&device_gather_slots,row_count);
+        if (!result && row_count)
+            result = device_allocate(ctx,&device_contributions,row_count*8);
+        if (!result && gather_count) result = cudaMemcpyAsync(device_gather_rows,
+            gather_rows.data(),gather_count*sizeof(int),cudaMemcpyHostToDevice,ctx->stream);
+        if (!result) result = cudaMemcpyAsync(device_gather_ptr,gather_ptr.data(),
+            (gather_count+1)*sizeof(size_t),cudaMemcpyHostToDevice,ctx->stream);
+        if (!result && row_count) result = cudaMemcpyAsync(device_gather_slots,
+            gather_slots.data(),row_count*sizeof(size_t),cudaMemcpyHostToDevice,ctx->stream);
         if (!result) result = cudaStreamSynchronize(ctx->stream);
         if (result) {
             if (device_panels) device_release(ctx,device_panels,panel_count*sizeof(SolvePanel));
             if (device_rows) device_release(ctx,device_rows,row_count*sizeof(int));
+            if (device_gather_rows)
+                device_release(ctx,device_gather_rows,gather_count*sizeof(int));
+            if (device_gather_ptr)
+                device_release(ctx,device_gather_ptr,(gather_count+1)*sizeof(size_t));
+            if (device_gather_slots)
+                device_release(ctx,device_gather_slots,row_count*sizeof(size_t));
+            if (device_contributions)
+                device_release(ctx,device_contributions,row_count*8*sizeof(double));
             return result;
         }
         clear_solve(ctx);
+        ctx->gather_rows = device_gather_rows; ctx->gather_ptr = device_gather_ptr;
+        ctx->gather_slots = device_gather_slots; ctx->gather_count = gather_count;
+        ctx->contributions = device_contributions;
         ctx->solve_panels = device_panels; ctx->solve_rows = device_rows;
         ctx->solve_panel_count = panel_count; ctx->solve_row_count = row_count;
         ctx->solve_factor_end = factor_end; ctx->solve_n = n;
@@ -839,14 +976,23 @@ extern "C" int fsparse_spd_cuda_solve(void *context, size_t rhs_offset, int ld, 
     for (const auto &level : ctx->solve_levels) {
         if (!level.count) continue;
         solve_level<true><<<unsigned(level.count),256,0,ctx->stream>>>(ctx->arena,
-            ctx->solve_panels,level.first,ctx->solve_rows,ctx->arena+rhs_offset,ld,nrhs,ctx->info);
+            ctx->solve_panels,level.first,ctx->solve_rows,ctx->arena+rhs_offset,ld,nrhs,
+            ctx->contributions,ctx->solve_row_count,ctx->info);
+        result = cudaGetLastError(); if (result) return result;
+        if (!level.target_count) continue;
+        const size_t total = level.target_count*size_t(nrhs);
+        const unsigned blocks = unsigned(std::min<size_t>((total+255)/256, 4096));
+        gather_forward<<<blocks,256,0,ctx->stream>>>(ctx->gather_rows,ctx->gather_ptr,
+            ctx->gather_slots,level.target_first,level.target_count,ctx->contributions,
+            ctx->solve_row_count,ctx->arena+rhs_offset,ld,nrhs,ctx->info);
         result = cudaGetLastError(); if (result) return result;
     }
     for (size_t l = ctx->solve_levels.size(); l-- > 0;) {
         const auto &level = ctx->solve_levels[l];
         if (!level.count) continue;
         solve_level<false><<<unsigned(level.count),256,0,ctx->stream>>>(ctx->arena,
-            ctx->solve_panels,level.first,ctx->solve_rows,ctx->arena+rhs_offset,ld,nrhs,ctx->info);
+            ctx->solve_panels,level.first,ctx->solve_rows,ctx->arena+rhs_offset,ld,nrhs,
+            nullptr,0,ctx->info);
         result = cudaGetLastError(); if (result) return result;
     }
     return 0;
