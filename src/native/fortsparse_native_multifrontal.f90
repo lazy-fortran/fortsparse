@@ -13,7 +13,7 @@ module fortsparse_native_multifrontal
     use fortsparse_status, only: fortsparse_status_t, status_set, status_ok, &
         FORTSPARSE_OK, FORTSPARSE_SINGULAR, FORTSPARSE_INVALID_MATRIX, &
         FORTSPARSE_NOT_FACTORED, FORTSPARSE_BACKEND_UNAVAILABLE, &
-        FORTSPARSE_INTERNAL_ERROR
+        FORTSPARSE_INTERNAL_ERROR, FORTSPARSE_INDEX_OVERFLOW
     use fortsparse_backend, only: sparse_backend_t, sparse_factor_stats_t, &
         FORTSPARSE_ORDER_DEFAULT, FORTSPARSE_ORDER_AMD, FORTSPARSE_ORDER_ND, &
         FORTSPARSE_ORDER_NATURAL, FORTSPARSE_OP_NORMAL, FORTSPARSE_OP_TRANSPOSE, &
@@ -172,6 +172,11 @@ contains
         if (.not. reuse) then
             call analyse(self%f, A%ncol, A%col_ptr, A%row_idx, A%val, &
                 self%options%ordering, info)
+            if (info == -2) then
+                call status_set(status, FORTSPARSE_INDEX_OVERFLOW, &
+                    'multifrontal LDL^T: pattern of A + A^T exceeds the default integer range')
+                return
+            end if
             if (info < 0) return
             if (info /= 0) then
                 call status_set(status, FORTSPARSE_INTERNAL_ERROR, &
@@ -532,14 +537,18 @@ contains
         integer :: j, k, p, i, c, top, s, ns, t, nsr, q
         integer(i8) :: totsize, newz, nc0, nc1, nr0, nr1, tot
         real(dp) :: frac
-        logical :: merge, symmetric
+        logical :: merge, symmetric, overflow
 
         info = 0
         call clear(self)
         self%n = n
         ! pattern of A + A^T with ascending rows (the stored pattern may
         ! carry explicit zeros on one side only)
-        call symmetric_pattern(n, ptr, row, val, sp, si, self%tpos, symmetric)
+        call symmetric_pattern(n, ptr, row, val, sp, si, self%tpos, symmetric, overflow)
+        if (overflow) then
+            info = -2
+            return
+        end if
         if (.not. symmetric) then
             info = -1
             return
@@ -783,7 +792,7 @@ contains
         self%u = u
     end subroutine clear
 
-    subroutine symmetric_pattern(n, ptr, row, val, sp, si, tpos, symmetric)
+    subroutine symmetric_pattern(n, ptr, row, val, sp, si, tpos, symmetric, overflow)
         ! Ascending rows of the pattern of A + A^T without the diagonal, from
         ! a merge of each column of A with the same column of A^T. On the way
         ! every entry is checked against its transpose: values must agree,
@@ -791,7 +800,7 @@ contains
         integer, intent(in) :: n, ptr(:), row(:)
         real(dp), intent(in) :: val(:)
         integer, allocatable, intent(out) :: sp(:), si(:), tpos(:)
-        logical, intent(out) :: symmetric
+        logical, intent(out) :: symmetric, overflow
         integer, allocatable :: tp(:), ti(:), ts(:), cnt(:)
         real(dp), allocatable :: tv(:)
         integer :: j, p, i, q, a, b, ea, eb, ra, rb
@@ -817,8 +826,12 @@ contains
                 cnt(i) = cnt(i) + 1
             end do
         end do
-        allocate (sp(n + 1), si(max(1, 2*(ptr(n + 1) - 1))))
+        ! A + A^T holds at most twice the entries of A; in default integers
+        ! that bound overflows before nnz does, and a symmetric pattern needs
+        ! at most nnz.
+        allocate (sp(n + 1), si(max(1_i8, min(2_i8*(ptr(n + 1) - 1), int(huge(0), i8)))))
         symmetric = .false.
+        overflow = .false.
         sp(1) = 1
         q = 1
         do j = 1, n
@@ -840,6 +853,9 @@ contains
                     i = rb; b = b + 1
                 end if
                 if (i /= j) then
+                    if (q > size(si) .or. q == huge(q)) then
+                        overflow = .true.; return
+                    end if
                     si(q) = i; q = q + 1
                 end if
             end do
