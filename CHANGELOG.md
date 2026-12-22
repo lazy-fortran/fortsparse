@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The supernodal LU keeps the diagonal pivots of a real matrix whose symmetric
+  part is definite by diagonal dominance, such as drift with weak collisions.
+  Its row matching gave growth 1e60 and a failed or serial fallback on such a
+  matrix (n = 355 391), which now factors in 1.6 s on an Apple M3 Ultra.
 - The CUDA build makes `libfortsparse_spd_solve_op.so`, which Python loads
   through fortad. With `FORTSPARSE_XLA_FFI_INCLUDE_DIR` it holds the XLA FFI
   handlers of the CUDA SPD solve, so `fortad.jax` runs it under `jit` and

@@ -130,6 +130,9 @@ module fortsparse_native_slu
         integer :: failed_phase = 0
         ! Opaque (unbounded) ordering workspace: no exact peak claim.
         logical :: opaque_ordering = .false.
+        ! A + A^T is definite by diagonal dominance (definite_part): the
+        ! analysis keeps the diagonal and the factor pivots on it.
+        logical :: definite = .false.
         ! The last factorization produced a non-finite panel entry.
         logical :: nonfinite = .false.
         integer :: order_used = 0 ! SLU_ORDER_AMD or SLU_ORDER_ND
@@ -490,11 +493,26 @@ contains
         if (ierr /= 0) goto 910
         ! row_old temporarily holds cmatch (column -> original row) and
         ! row_new the inverse rmatch; drp/dcp hold dr/dc in original labels.
-        call match_values(self, n, ptr, rows, values, u, v, iwork, rwork, mstats, &
-            status)
-        if (.not. status_ok(status)) return
-        self%row_new = iwork(1:n)
-        call scale_values(self, n, ptr, rows, values, u, v, status)
+        self%definite = .false.
+        select type (values)
+        type is (real(dp))
+            ! The test needs a transpose outside the budget.
+            if (.not. (self%strict .or. low)) &
+                self%definite = definite_part(n, ptr, rows, values, self%drp)
+        end select
+        if (self%definite) then
+            self%dcp = self%drp
+            self%row_old = [(k, k=1, n)]
+            self%row_new = self%row_old
+            mstats%log_range_dr = log10(maxval(self%drp)/minval(self%drp))
+            mstats%log_range_dc = mstats%log_range_dr
+        else
+            call match_values(self, n, ptr, rows, values, u, v, iwork, rwork, &
+                mstats, status)
+            if (.not. status_ok(status)) return
+            self%row_new = iwork(1:n)
+            call scale_values(self, n, ptr, rows, values, u, v, status)
+        end if
         if (.not. status_ok(status)) then
             if (status%code /= FORTSPARSE_INVALID_MATRIX) &
                 call status_set(status, FORTSPARSE_SINGULAR, status%msg)
@@ -640,6 +658,87 @@ contains
         910     call status_set(status, FORTSPARSE_OUT_OF_MEMORY, &
                     'supernodal LU: analysis allocation failed')
     end subroutine analyze_phases
+
+    logical function definite_part(n, ptr, rows, values, scale) result(definite)
+        ! Whether A or -A is T + S with S skew and T symmetric positive definite
+        ! by diagonal dominance, 2 |a_jj| >= sum_i |a_ij + a_ji| up to the
+        ! rounding of the sums, with one strict row. LU then needs no exchanges
+        ! and grows like S^T T^-1 S (Golub and Van Loan, Matrix Computations,
+        ! 4th ed., Sec. 4.3.2). A row matching that prefers S has no bound: on
+        ! an odd ring of S it shifts every row by one, and the growth is
+        ! exponential in the length of the ring. With rows and columns scaled
+        ! by scale = |a_jj|^(-1/2), T is of size 1, so max|U|/max|M| is about
+        ! the largest |s_ij|. Above the growth gate T is too weak to pivot on.
+        integer, intent(in) :: n, ptr(:), rows(:)
+        real(dp), intent(in) :: values(:)
+        real(dp), intent(out) :: scale(:)
+        integer, allocatable :: tptr(:), tcol(:)
+        real(dp), allocatable :: tval(:), work(:), diagonal(:)
+        real(dp) :: off, size_sum, sgn
+        integer :: i, j, k, nnz, ierr
+        logical :: strict
+        definite = .false.
+        nnz = ptr(n+1)-1
+        allocate(tptr(n+2), tcol(nnz), tval(nnz), work(n), diagonal(n), stat=ierr)
+        if (ierr /= 0) return
+        diagonal = 0.0_dp
+        tptr = 0
+        do j = 1, n
+            do k = ptr(j), ptr(j+1)-1
+                if (rows(k) == j) diagonal(j) = diagonal(j)+values(k)
+                tptr(rows(k)+2) = tptr(rows(k)+2)+1
+            end do
+        end do
+        if (n < 1) return
+        sgn = sign(1.0_dp, diagonal(1))
+        if (.not. all(sgn*diagonal > 0.0_dp)) return
+        tptr(1:2) = 1
+        do j = 2, n+1
+            tptr(j+1) = tptr(j+1)+tptr(j)
+        end do
+        do j = 1, n
+            do k = ptr(j), ptr(j+1)-1
+                i = tptr(rows(k)+1)
+                tcol(i) = j
+                tval(i) = values(k)
+                tptr(rows(k)+1) = i+1
+            end do
+        end do
+        work = 0.0_dp
+        strict = .false.
+        do j = 1, n
+            size_sum = 0.0_dp
+            do k = ptr(j), ptr(j+1)-1
+                work(rows(k)) = work(rows(k))+values(k)
+                size_sum = size_sum+abs(values(k))
+            end do
+            do k = tptr(j), tptr(j+1)-1
+                work(tcol(k)) = work(tcol(k))+tval(k)
+                size_sum = size_sum+abs(tval(k))
+            end do
+            work(j) = 0.0_dp
+            off = 0.0_dp
+            do k = ptr(j), ptr(j+1)-1
+                off = off+abs(work(rows(k)))
+                work(rows(k)) = 0.0_dp
+            end do
+            do k = tptr(j), tptr(j+1)-1
+                off = off+abs(work(tcol(k)))
+                work(tcol(k)) = 0.0_dp
+            end do
+            if (2*abs(diagonal(j)) < off-8*epsilon(1.0_dp)*size_sum) return
+            if (2*abs(diagonal(j)) > off+8*epsilon(1.0_dp)*size_sum) strict = .true.
+        end do
+        if (.not. strict) return
+        scale = 1.0_dp/sqrt(abs(diagonal))
+        do j = 1, n
+            do k = ptr(j), ptr(j+1)-1
+                if (abs(values(k))*scale(rows(k))*scale(j) > default_growth_limit()) &
+                    return
+            end do
+        end do
+        definite = .true.
+    end function definite_part
 
     subroutine match_values(self, n, ptr, rows, values, u, v, iwork, rwork, &
             mstats, status)
@@ -1587,6 +1686,7 @@ contains
         self%max_abs_u = 0.0_dp
         self%anorm = 0.0_dp
         self%nonfinite = .false.
+        self%definite = .false.
         self%order_used = 0
         self%owned_budget_bytes = 0_i8
     end subroutine slu_free
@@ -1700,7 +1800,7 @@ contains
             ! growth gate trips, so a factor that passes it keeps the fast
             ! restricted-pivot path.
             if (round == SLU_DELAY_ROUNDS .or. .not. self%delay_threshold > 0.0_dp &
-                .or. .not. self%map_allowed) exit
+                .or. .not. self%map_allowed .or. self%definite) exit
             if (.not. round_growth(self) > effective_growth_limit(self)) exit
             call mark_delays(self, delays)
             if (delays == 0) exit
@@ -2636,7 +2736,7 @@ contains
                 min_pivot, max_u)
         else
             call slu_block_factor(self%values(l0+1), m, w, self%tau_abs, &
-                self%pivots(first), perturbed, swaps, min_pivot, max_u)
+                self%definite, self%pivots(first), perturbed, swaps, min_pivot, max_u)
         end if
     end subroutine factor_diagonal_block
 
@@ -2658,7 +2758,7 @@ contains
         do k0 = 1, w, SLU_PANEL_NB
             kb = min(SLU_PANEL_NB, w-k0+1)
             call slu_panel_factor(self%values(l0+1), m, w, k0, kb, self%tau_abs, &
-                self%pivots(first), perturbed, swaps, min_pivot)
+                self%definite, self%pivots(first), perturbed, swaps, min_pivot)
             rest = w-k0-kb+1
             if (rest <= 0) cycle
             a0 = l0+int(k0-1,i8)*m+k0

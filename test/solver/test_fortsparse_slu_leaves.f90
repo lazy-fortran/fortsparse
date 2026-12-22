@@ -66,7 +66,7 @@ contains
         swaps = 0
         min_pivot = huge(1.0_dp)
         max_u = 0.0_dp
-        call slu_block_factor(a, w+extra, w, 1.0e-300_dp, ipiv, perturbed, swaps, &
+        call slu_block_factor(a, w+extra, w, 1.0e-300_dp, .false., ipiv, perturbed, swaps, &
             min_pivot, max_u)
         call check(all(a(w+1:,:) == original(w+1:,:)), 'rows below the block untouched')
         ref = original(1:w,:)
@@ -176,14 +176,14 @@ contains
         swaps = 0
         min_pivot = huge(1.0_dp)
         max_u = 0.0_dp
-        call slu_block_factor(a, 2, 2, 1.0e-10_dp, ipiv, perturbed, swaps, min_pivot, max_u)
+        call slu_block_factor(a, 2, 2, 1.0e-10_dp, .false., ipiv, perturbed, swaps, min_pivot, max_u)
         call check(perturbed == 1 .and. a(2,2) == 1.0e-10_dp, 'zero pivot becomes +tau')
         call check(min_pivot == 1.0e-10_dp .and. swaps == 0, 'zero pivot statistics')
         a = reshape([1.0_dp, 1.0_dp, -1.0_dp, -1.0_dp-2.0_dp**(-40)], [2,2])
-        call slu_block_factor(a, 2, 2, 1.0e-10_dp, ipiv, perturbed, swaps, min_pivot, max_u)
+        call slu_block_factor(a, 2, 2, 1.0e-10_dp, .false., ipiv, perturbed, swaps, min_pivot, max_u)
         call check(perturbed == 2 .and. a(2,2) == -1.0e-10_dp, 'negative pivot becomes -tau')
         a = reshape([1.0e-12_dp, 0.0_dp, 0.0_dp, 1.0_dp], [2,2])
-        call slu_block_factor(a, 2, 2, 1.0e-10_dp, ipiv, perturbed, swaps, min_pivot, max_u)
+        call slu_block_factor(a, 2, 2, 1.0e-10_dp, .false., ipiv, perturbed, swaps, min_pivot, max_u)
         call check(perturbed == 3 .and. a(1,1) == 1.0e-10_dp, 'small first pivot perturbed')
     end subroutine check_perturbation
 
