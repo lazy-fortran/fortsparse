@@ -127,11 +127,18 @@ supernodal LU for real or complex general matrices on the CPU. The default is
 
 | Phase | Method |
 | --- | --- |
-| Analysis | maximum-product matching with dual scaling, AMD or ND on the matched symmetrized pattern (ND by default without a cap), postorder, supernode partition |
+| Analysis | maximum-product matching with dual scaling, AMD or ND on the matched symmetrized pattern (ND by default without a cap), postorder, supernode partition. A real matrix whose symmetric part is definite by diagonal dominance keeps its diagonal instead of the matching |
 | Factor | left-looking panels, partial pivoting within each supernode diagonal block, pivots below `pivot_perturbation` \(\cdot \lVert \tilde{A} \rVert_\infty\) (default \(10^{-13}\)) replaced by that threshold with the pivot's sign |
 | Threads | one OpenMP task per elimination-subtree group, one thread below \(10^6\) flops, reduced under a host cap, one under `MEMORY_LOW` |
 | Check | non-finite entries, more than \(\max(0, n/1000)\) perturbed pivots or growth above \(1/(64\sqrt{\varepsilon})\) fall back to scalar LU. With `verify_factor` (default) or after perturbations, one solve is refined against \(A\) to backward error \(32\varepsilon\), or the factorization falls back |
 | Refactor | same pattern reuses matching, scaling, order and panels |
+
+A drift \(S = -S^T\) of any sign with weak diffusion \(T\), \(A = \pm(T + S)\), is
+such a matrix. Its LU grows like \(S^T T^{-1} S\) without exchanges, while a
+matching on the entries of \(S\) can grow exponentially with the grid. The
+diagonal is kept when \(2|a_{jj}| \ge \sum_{i \ne j} |a_{ij} + a_{ji}|\) in every
+column and \(|a_{ij}|/\sqrt{|a_{ii} a_{jj}|}\) stays below the growth limit of the
+check. `MEMORY_LOW` and a host cap always use the matching.
 
 A fallback returns `FORTSPARSE_OK` with `lu_fallback = .true.` and the reason
 in `lu_fallback_reason`. Statistics report `perturbed_pivots`,
