@@ -14,12 +14,12 @@ program test_fortsparse_slu_analysis
     use fortsparse_native_slu, only: slu_factor_t, SLU_ORDER_AMD, SLU_ORDER_ND, &
         SLU_PHASE_COUNT
     implicit none
-    integer :: seed, trial, cases
+    integer :: seed, trial, cases, kept
     integer, allocatable :: ptr(:), rows(:)
     real(dp), allocatable :: values(:)
 
     seed = 20261016
-    cases = 0
+    cases = 0; kept = 0
     do trial = 1, 40
         call random_case(2+mod(trial*7, 39), trial, ptr, rows, values)
         call check_structure(ptr, rows, values, SLU_ORDER_AMD, .false.)
@@ -27,6 +27,7 @@ program test_fortsparse_slu_analysis
         if (mod(trial, 5) == 0) call check_structure(ptr, rows, values, SLU_ORDER_ND, .false.)
         cases = cases+1
     end do
+    call check(kept > 0 .and. kept < cases, 'matched and definite cases both occur')
     call random_case(37, 3, ptr, rows, values)
     call check_injection(ptr, rows, values)
     call check_cap(ptr, rows, values)
@@ -117,7 +118,7 @@ contains
         logical, allocatable :: s(:,:)
         integer :: n, i, j, k, l, e, first, width, m, node, covered, a
         integer(i8) :: nnz_l
-        real(dp) :: scaled
+        real(dp) :: scaled, bound
 
         n = size(ptr)-1
         call lu%analyze(n, ptr, rows, values, status, ordering=order, &
@@ -142,6 +143,13 @@ contains
         end do
         call check(all(row_new > 0) .and. all(col_new > 0), 'labels are permutations')
         ! Scaled matched matrix: |M| <= 1 with a unit diagonal on matched entries.
+        ! A definite matrix that keeps its diagonal has the growth gate as bound.
+        bound = 1.0_dp+1.0e-12_dp
+        if (lu%definite) then
+            kept = kept+1
+            bound = 1.0_dp/(64.0_dp*sqrt(epsilon(1.0_dp)))
+            call check(all(row_old == col_old), 'definite matrix keeps its diagonal')
+        end if
         s = .false.
         do k = 1, n
             s(k,k) = .true.
@@ -153,7 +161,7 @@ contains
                 s(k,l) = .true.
                 s(l,k) = .true.
                 scaled = rs(k)*values(e)*cs(l)
-                call check(abs(scaled) <= 1.0_dp+1.0e-12_dp, 'scaled entries bounded by one')
+                call check(abs(scaled) <= bound, 'scaled entries bounded')
                 if (k == l) call check(abs(abs(scaled)-1.0_dp) <= 1.0e-12_dp, &
                     'matched diagonal scaled to one')
             end do

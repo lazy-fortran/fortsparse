@@ -11,12 +11,14 @@
     ! the exchanged local row. A chosen pivot with |p| < tau_abs becomes
     ! sign(p)*tau_abs with sign(0) = + and is counted; swaps counts exchanges.
     ! min_pivot and max_u accumulate min |u_kk| and max |u_ij| of the block.
-    ! Rows below the block are not read or changed.
-    subroutine slu_block_factor(a, lda, w, tau_abs, ipiv, perturbed, &
+    ! Rows below the block are not read or changed. diagonal: no exchange, every
+    ! pivot is a(k,k).
+    subroutine slu_block_factor(a, lda, w, tau_abs, diagonal, ipiv, perturbed, &
             swaps, min_pivot, max_u)
         integer, intent(in) :: lda, w
         real(dp), intent(inout) :: a(lda,*)
         real(dp), intent(in) :: tau_abs
+        logical, intent(in) :: diagonal
         integer, intent(out) :: ipiv(*)
         integer, intent(inout) :: perturbed, swaps
         real(dp), intent(inout) :: min_pivot, max_u
@@ -25,7 +27,7 @@
         do k = 1, w
             r = k
             best = abs(a(k,k))
-            do i = k+1, w
+            do i = k+1, merge(k, w, diagonal)
                 if (abs(a(i,k)) > best) then
                     best = abs(a(i,k))
                     r = i
@@ -73,11 +75,12 @@
     ! slu_block_factor over block rows k..w and exchanges whole block rows
     ! 1..w; only columns k+1..k0+kb-1 are updated, so the caller finishes
     ! the trailing columns with U12 := L11^-1 A12 and A22 -= A21 U12.
-    subroutine slu_panel_factor(a, lda, w, k0, kb, tau_abs, ipiv, &
+    subroutine slu_panel_factor(a, lda, w, k0, kb, tau_abs, diagonal, ipiv, &
             perturbed, swaps, min_pivot)
         integer, intent(in) :: lda, w, k0, kb
         real(dp), intent(inout) :: a(lda,*)
         real(dp), intent(in) :: tau_abs
+        logical, intent(in) :: diagonal
         integer, intent(inout) :: ipiv(*)
         integer, intent(inout) :: perturbed, swaps
         real(dp), intent(inout) :: min_pivot
@@ -86,7 +89,7 @@
         do k = k0, k0+kb-1
             r = k
             best = abs(a(k,k))
-            do i = k+1, w
+            do i = k+1, merge(k, w, diagonal)
                 if (abs(a(i,k)) > best) then
                     best = abs(a(i,k))
                     r = i
