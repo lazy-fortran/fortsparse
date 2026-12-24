@@ -306,7 +306,8 @@ contains
             sz_r(self%f%y) + sz_r(self%f%d) + sz_r(self%f%e) + sz_r(self%f%rowmax) + &
             sz_r(self%f%hist) + sz_r(self%original) + sz_r(self%saved) + &
             sz_r(self%residual) + sz_r(self%scratch)) + &
-            4_i8*(sz_i(self%f%perm) + sz_i(self%f%power) + sz_i(self%f%inverse) + sz_i(self%f%first) + &
+            4_i8*(sz_i(self%f%perm) + sz_i(self%f%power) + &
+            sz_i(self%f%inverse) + sz_i(self%f%first) + &
             sz_i(self%f%sparent) + sz_i(self%f%sptr) + sz_i(self%f%srow) + &
             sz_i(self%f%nchild) + sz_i(self%f%aptr) + sz_i(self%f%arow) + &
             sz_i(self%f%asrc) + sz_i(self%f%tpos) + sz_i(self%f%fm) + &
