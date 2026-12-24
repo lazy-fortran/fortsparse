@@ -18,6 +18,13 @@ program test_fortsparse_order_wide
             integer(c_int), intent(in) :: ptr(*), row(*)
             integer(c_int), intent(out) :: perm(*), inverse(*)
         end function
+        integer(c_int) function order_amd_symmetric(n, nnz, ptr, row, perm, inverse) &
+                bind(C, name='fsparse_native_order_amd')
+            import :: c_int
+            integer(c_int), value :: n, nnz
+            integer(c_int), intent(in) :: ptr(*), row(*)
+            integer(c_int), intent(out) :: perm(*), inverse(*)
+        end function
     end interface
     integer, parameter :: n = 40
     integer(c_int) :: ptr(n + 1), row(6*n), p32(n), i32(n), p64(n), i64(n), code
@@ -45,6 +52,8 @@ program test_fortsparse_order_wide
     code = order_amd_general(n, nnz, ptr, row, p32, i32)
     if (code /= 0) error stop 'AMD failed'
     if (any(p64 /= p32) .or. any(i64 /= i32)) error stop 'wide AMD order differs'
+    if (order_amd_symmetric(n, nnz, ptr, row, p32, i32) /= 2) &
+        error stop 'unsymmetric pattern accepted as symmetric'
     do j = 1, n
         if (i64(p64(j)) /= j) error stop 'inverse of the wide order'
     end do
