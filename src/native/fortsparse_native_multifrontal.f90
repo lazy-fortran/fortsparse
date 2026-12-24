@@ -5,7 +5,9 @@ module fortsparse_native_multifrontal
     ! front (Duff and Reid, ACM TOMS 9 (1983) 302; MA57, MUMPS). Variables
     ! whose diagonal fails the threshold are ordered next to a matched
     ! neighbour, so most of them meet their 2x2 partner in the same front
-    ! (Duff and Pralet, SIAM J. Matrix Anal. Appl. 27 (2005) 313).
+    ! (Duff and Pralet, SIAM J. Matrix Anal. Appl. 27 (2005) 313). A is the
+    ! matrix scaled symmetrically to columns of largest entry about one, since
+    ! the pivot test compares entries of different rows (MA57, MUMPS).
     use, intrinsic :: iso_c_binding, only: c_int
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortsparse_kinds, only: dp, i8
@@ -40,6 +42,8 @@ module fortsparse_native_multifrontal
         real(dp) :: u = default_threshold
         ! perm(new) = old, inverse(old) = new: postordered fill-reducing order
         integer, allocatable :: perm(:), inverse(:)
+        ! The factored matrix is a_ij 2^(power_i + power_j), original numbering.
+        integer, allocatable :: power(:)
         ! Supernode s owns the new columns first(s):first(s+1)-1; its rows
         ! below are srow(sptr(s):sptr(s+1)-1), ascending; sparent(s) = 0 at roots.
         integer, allocatable :: first(:), sparent(:), sptr(:), srow(:), nchild(:)
@@ -154,6 +158,8 @@ contains
         integer(i8) :: t0, t1, t2, rate
         integer :: info
         real(dp) :: tnorm
+        real(dp), allocatable :: scaled(:)
+        integer, allocatable :: power(:)
 
         self%ready = .false.
         self%counted = .false.
@@ -169,8 +175,9 @@ contains
             return
         end if
         call system_clock(t0, rate)
+        call equilibrate(A%ncol, A%col_ptr, A%row_idx, A%val, power, scaled)
         if (.not. reuse) then
-            call analyse(self%f, A%ncol, A%col_ptr, A%row_idx, A%val, &
+            call analyse(self%f, A%ncol, A%col_ptr, A%row_idx, scaled, &
                 self%options%ordering, info)
             if (info == -2) then
                 call status_set(status, FORTSPARSE_INDEX_OVERFLOW, &
@@ -188,7 +195,8 @@ contains
             self%analysed_order = self%options%ordering
         end if
         call system_clock(t1)
-        call factor(self%f, A%val)
+        call move_alloc(power, self%f%power)
+        call factor(self%f, scaled)
         call system_clock(t2)
         self%refining = refine
         if (refine) then
@@ -298,7 +306,7 @@ contains
             sz_r(self%f%y) + sz_r(self%f%d) + sz_r(self%f%e) + sz_r(self%f%rowmax) + &
             sz_r(self%f%hist) + sz_r(self%original) + sz_r(self%saved) + &
             sz_r(self%residual) + sz_r(self%scratch)) + &
-            4_i8*(sz_i(self%f%perm) + sz_i(self%f%inverse) + sz_i(self%f%first) + &
+            4_i8*(sz_i(self%f%perm) + sz_i(self%f%power) + sz_i(self%f%inverse) + sz_i(self%f%first) + &
             sz_i(self%f%sparent) + sz_i(self%f%sptr) + sz_i(self%f%srow) + &
             sz_i(self%f%nchild) + sz_i(self%f%aptr) + sz_i(self%f%arow) + &
             sz_i(self%f%asrc) + sz_i(self%f%tpos) + sz_i(self%f%fm) + &
@@ -864,6 +872,37 @@ contains
         symmetric = .true.
     end subroutine symmetric_pattern
 
+    subroutine equilibrate(n, ptr, row, val, power, scaled)
+        ! scaled_ij = val_ij 2^(power_i + power_j) with column maxima about one,
+        ! by repeated division by the square roots of the maxima.
+        ! Powers of two leave the values and their symmetry exact.
+        integer, intent(in) :: n, ptr(:), row(:)
+        real(dp), intent(in) :: val(:)
+        integer, allocatable, intent(out) :: power(:)
+        real(dp), allocatable, intent(out) :: scaled(:)
+        integer, parameter :: sweeps = 20
+        integer :: c, p, sweep, change(n)
+        allocate (power(n), source=0)
+        allocate (scaled(ptr(n + 1) - 1))
+        scaled = val(:size(scaled))
+        do sweep = 1, sweeps
+            do c = 1, n
+                change(c) = 0
+                associate (column => scaled(ptr(c):ptr(c + 1) - 1))
+                    if (any(column /= 0.0_dp)) &
+                        change(c) = -nint(exponent(maxval(abs(column)))/2.0_dp)
+                end associate
+            end do
+            if (all(change == 0)) exit
+            power = power + change
+            do c = 1, n
+                do p = ptr(c), ptr(c + 1) - 1
+                    scaled(p) = scale(val(p), power(row(p)) + power(c))
+                end do
+            end do
+        end do
+    end subroutine equilibrate
+
     subroutine paired_order(n, ptr, row, val, sp, si, u, nested, perm, inverse, mate, &
             used, info)
         ! Fill-reducing order of the graph in which a variable whose diagonal
@@ -1392,7 +1431,7 @@ contains
         integer(i8) :: lp
         real(dp) :: d11, d21, d22, det, t1, t2, sc
         allocate (x(self%n))
-        x = b(self%perm)
+        x = scale(b(self%perm), self%power(self%perm))
         associate (y => self%y)
             do s = 1, self%nsn
                 m = self%fm(s); np = self%fnpiv(s); base = self%fidx_ptr(s) - 1
@@ -1434,7 +1473,7 @@ contains
                 x(self%fidx(base + 1:base + np)) = y(1:np)
             end do
         end associate
-        b(self%perm) = x
+        b(self%perm) = scale(x, self%power(self%perm))
     end subroutine solve
 
     ! ---------------------------------------------------------------- helpers
