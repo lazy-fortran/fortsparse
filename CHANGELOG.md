@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The factorization of a complex Hermitian matrix with more than 5.4e8 entries
+  returns `FORTSPARSE_INDEX_OVERFLOW`. Its real embedding has four times the
+  entries, the 32-bit count wrapped around and the copy wrote past the arrays.
 - The supernodal LU keeps the diagonal pivots of a real matrix whose symmetric
   part is definite by diagonal dominance, such as drift with weak collisions.
   Its row matching gave growth 1e60 and a failed or serial fallback on such a
