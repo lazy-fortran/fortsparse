@@ -2,9 +2,9 @@
 
 ## Unreleased
 - The multifrontal LDL^T scales the matrix symmetrically by powers of two. On
-  an ideal-MHD stiffness matrix with unknowns of different size (n = 57 024
-  real) the largest front falls from 2 640 to 686 rows and a run from 4 min to
-  15 s, because no pivot is delayed any more.
+  an ideal-MHD stiffness matrix with unknowns of different size (n = 28 512
+  real) the largest front falls from 2 640 to 686 rows, because no pivot is
+  delayed any more. A run with twice as many unknowns takes 15 s, before 4 min.
 - The factorization of a complex Hermitian matrix with more than 5.4e8 entries
   returns `FORTSPARSE_INDEX_OVERFLOW`. Its real embedding has four times the
   entries, the 32-bit count wrapped around and the copy wrote past the arrays.
