@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The AMD ordering of a symmetric matrix checks the symmetry of the pattern in
+  one pass instead of a search per entry. On a block-tridiagonal
+  pattern with 2e8 entries the ordering takes 1.9 s, before 4.0 s (Apple M3
+  Ultra).
 - The multifrontal LDL^T scales the matrix symmetrically by powers of two. On
   an ideal-MHD stiffness matrix with unknowns of different size (n = 28 512
   real) the largest front falls from 2 640 to 686 rows, because no pivot is

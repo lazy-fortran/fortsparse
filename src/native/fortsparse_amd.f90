@@ -79,24 +79,29 @@ contains
         if (has_row) has_row = row(lo) == wanted
     end function has_row
 
-    ! The SPD contract: every off-diagonal edge is mirrored.
-    logical function graph_valid(n, nnz, ptr, row) result(valid)
+    ! FS_OK for a valid graph with a symmetric pattern. Columns and the rows in a
+    ! column ascend, so the entries of column i are met as transposes in their order.
+    integer(c_int) function symmetric_graph(n, nnz, ptr, row) result(code)
         integer(c_int), intent(in) :: n, nnz, ptr(*), row(*)
-        integer :: col, entry
+        integer(c_int), allocatable :: cursor(:)
+        integer :: col, entry, i, status
 
-        valid = csc_graph_valid(n, nnz, ptr, row)
-        if (.not. valid) return
+        code = FS_INVALID
+        if (.not. csc_graph_valid(n, nnz, ptr, row)) return
+        allocate (cursor(n), stat=status)
+        if (status /= 0) code = FS_MEMORY
+        if (status /= 0) return
+        cursor = ptr(:n)
         do col = 1, n
             do entry = ptr(col), ptr(col + 1) - 1
-                if (row(entry) /= col) then
-                    if (.not. has_row(ptr, row, row(entry), col)) then
-                        valid = .false.
-                        return
-                    end if
-                end if
+                i = row(entry)
+                if (cursor(i) >= ptr(i + 1)) return
+                if (row(cursor(i)) /= col) return
+                cursor(i) = cursor(i) + 1
             end do
         end do
-    end function graph_valid
+        code = FS_OK
+    end function symmetric_graph
 
     ! Arena words (7n + iwlen) and the A+A^T entry count m, or a status.
     integer(c_int) function plan(n, nnz, ptr, row, low, m, iwlen, words) &
@@ -301,9 +306,8 @@ contains
         integer(c_int), intent(in) :: ptr(*), row(*)
         integer(c_int), intent(out) :: perm(*), inverse(*)
 
-        code = FS_INVALID
-        if (.not. graph_valid(n, nnz, ptr, row)) return
-        code = order_heap(n, ptr, row, perm, inverse)
+        code = symmetric_graph(n, nnz, ptr, row)
+        if (code == FS_OK) code = order_heap(n, ptr, row, perm, inverse)
     end function order_symmetric
 
     ! Unsymmetric input; LU uses the ordering of A+A^T as its column order and
