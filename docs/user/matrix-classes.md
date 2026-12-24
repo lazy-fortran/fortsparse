@@ -62,7 +62,9 @@ The real symmetric indefinite factorization \(P^T A P = L D L^T\) is
 multifrontal (Duff and Reid 1983). Each supernode owns a dense front of its
 fully summed variables, including those delayed by its children, and the rows
 of its structure. Children's contribution blocks are added into the parent
-front. With \(u = 0.01\), a fully summed variable \(k\) is accepted
+front. \(A\) is first scaled to \(S A S\) with powers of two that bring every
+column maximum to about one, because the pivot test compares entries of
+different rows. The scaling is exact and keeps the inertia. With \(u = 0.01\), a fully summed variable \(k\) is accepted
 
 - as a 1 x 1 pivot if \(\lvert a_{kk}\rvert \ge u \max_i \lvert a_{ik}\rvert\)
   over the remaining rows of the front, or
