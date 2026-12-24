@@ -71,8 +71,14 @@ program test_fortsparse_ldlt_multifrontal
 
     ! Rows scaled over ten decades, S A S with powers of two: a congruence,
     ! so the inertia is that of the shifted Laplacian, and every pivot stays
-    ! far above the rounding threshold of its own row.
+    ! far above the rounding threshold of its own row. The pivots are those of
+    ! the Laplacian: no variable is delayed because its row is small.
     call laplacian(grid, 1.37_dp, a)
+    call configure(solver, 1)
+    call sparse_factor(solver, a, status)
+    call sparse_factor_stats(solver, stats, status)
+    fill64 = stats%factor_nnz
+    call sparse_destroy(solver)
     call scale_rows(grid, a)
     call configure(solver, 1)
     call sparse_factor(solver, a, status)
@@ -83,6 +89,10 @@ program test_fortsparse_ldlt_multifrontal
             'row-scaled inertia matches the spectrum')
         call expect(reliability == FORTSPARSE_INERTIA_RELIABLE, &
             'row-scaled inertia reliable')
+        call sparse_factor_stats(solver, stats, status)
+        print '(a,2i8)', 'factor entries, plain and row-scaled ', fill64, stats%factor_nnz
+        call expect(stats%factor_nnz == fill64, 'row scaling adds no fill')
+        call residual_check(solver, a, 1.0e-12_dp)
     end if
     call sparse_destroy(solver)
 
