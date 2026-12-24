@@ -5,7 +5,9 @@ program test_fortsparse_hermitian_embedding
     ! return it, agree with the scalar complex LDL^H and solve A x = b.
     use fortsparse_kinds, only: dp, i8
     use fortsparse_csc, only: csc_z_t, csc_from_triplet, csc_matvec
-    use fortsparse_status, only: fortsparse_status_t, status_ok
+    use fortsparse_status, only: fortsparse_status_t, status_ok, &
+        FORTSPARSE_INDEX_OVERFLOW
+    use fortsparse_native_hermitian_embedding, only: native_hermitian_embedding_t
     use fortsparse, only: sparse_solver_t, sparse_factor, sparse_solve, &
         sparse_inertia, sparse_destroy, FORTSPARSE_BACKEND_NATIVE, &
         FORTSPARSE_BACKEND_NATIVE_REFERENCE, &
@@ -18,6 +20,7 @@ program test_fortsparse_hermitian_embedding
     type(csc_z_t) :: a
     type(fortsparse_status_t) :: status
     type(sparse_solver_t) :: embedded, scalar
+    type(native_hermitian_embedding_t) :: backend
     integer(i8) :: neg(2), zer(2), pos(2)
     integer :: i, j, k, rel, expected
     allocate(lower(n, n), d(n), dense(n, n))
@@ -95,6 +98,10 @@ program test_fortsparse_hermitian_embedding
     if (maxval(abs(csc_matvec(a, x) - b)) > 1e-12_dp*(maxval(abs(a%val)) &
         *sum(abs(x)) + maxval(abs(b)))) error stop 'positive definite backward error'
     call sparse_destroy(embedded)
+    ! The embedding has four times the entries of A, which must not wrap around.
+    a%nnz = huge(a%nnz)/4 + 1
+    call backend%factor_complex(a, .false., status)
+    if (status%code /= FORTSPARSE_INDEX_OVERFLOW) error stop 'index overflow not reported'
     print '(a,i0,a)', 'PASS Hermitian embedding: ', expected, ' negative pivots'
 contains
     pure function diag(v) result(m)

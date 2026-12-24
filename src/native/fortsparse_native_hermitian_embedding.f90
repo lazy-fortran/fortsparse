@@ -9,7 +9,7 @@ module fortsparse_native_hermitian_embedding
     use fortsparse_csc, only: csc_t, csc_z_t
     use fortsparse_status, only: fortsparse_status_t, status_set, status_ok, &
         FORTSPARSE_OK, FORTSPARSE_BACKEND_UNAVAILABLE, FORTSPARSE_INVALID_MATRIX, &
-        FORTSPARSE_NOT_FACTORED
+        FORTSPARSE_NOT_FACTORED, FORTSPARSE_INDEX_OVERFLOW
     use fortsparse_backend, only: sparse_backend_t, sparse_factor_stats_t, &
         FORTSPARSE_SYM_INDEFINITE, FORTSPARSE_SYM_SPD, FORTSPARSE_OP_NORMAL, &
         FORTSPARSE_OP_TRANSPOSE, FORTSPARSE_OP_ADJOINT
@@ -122,6 +122,11 @@ contains
             return
         end if
         n = A%ncol
+        if (A%nnz > huge(A%nnz)/4 - 1 .or. n > huge(n)/2 - 1) then
+            call status_set(status, FORTSPARSE_INDEX_OVERFLOW, &
+                'Hermitian embedding: four times the entries exceed the integer range')
+            return
+        end if
         e%nrow = 2*n; e%ncol = 2*n; e%nnz = 4*A%nnz
         allocate(e%col_ptr(2*n + 1), e%row_idx(e%nnz), e%val(e%nnz))
         at = 0
