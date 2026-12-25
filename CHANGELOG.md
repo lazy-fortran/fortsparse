@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- With `verify_perturbed = .false.`, for a factor that only preconditions a Krylov solve, the supernodal LU no longer
+  falls back to the serial scalar LU after more than n/1000 perturbed pivots. A resistive-MHD matrix with n = 39 354
+  and 125 perturbed pivots factors within seconds, before in minutes.
 - The symmetric scaling of the multifrontal LDL^T stops when it has converged. Rounding moved a column with the
   maximum 1 to and fro, so every factorization made all 20 sweeps, and each sweep rewrote the matrix. A
   block-tridiagonal Hermitian matrix with 1.7e8 real entries factors in 7.2 s, before 9.3 s (4 threads, Apple M3

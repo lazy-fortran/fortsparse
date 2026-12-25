@@ -109,7 +109,7 @@ module fortsparse_backend
         ! perturbed pivots and refine its solves against the original. False
         ! for a caller that uses the factor only as the preconditioner of a
         ! Krylov solve on the original matrix: no validation, no forced
-        ! refinement.
+        ! refinement, no limit on the number of perturbed pivots.
         logical :: verify_perturbed = .true.
     end type sparse_options_t
 
