@@ -45,4 +45,29 @@ program test_fortsparse_csc_triplet_chunks
     call csc_from_triplet_chunked(nrow, ncol, rows, cols, vals, 0, B, status)
     if (status_ok(status)) error stop 'chunk 0 accepted'
     print '(a)', 'chunked triplet compression matches the single compression'
+    call large()
+contains
+    subroutine large()
+        ! Enough triplets for several threads. Duplicates are summed in the order of
+        ! the input, so the values equal those of a dense matrix bit by bit.
+        integer, parameter :: n = 100000
+        integer :: r(n), c(n), i, j
+        real(dp) :: v(n), x(n), dense(nrow, ncol)
+        call random_number(x); r = 1 + int(x*nrow)
+        call random_number(x); c = 1 + int(x*ncol)
+        call random_number(x); v = x - 0.5_dp
+        call csc_from_triplet(nrow, ncol, r, c, v, A, status)
+        if (.not. status_ok(status)) error stop 'large compression'
+        if (A%nnz /= nrow*ncol) error stop 'large set does not fill the matrix'
+        dense = 0
+        do i = 1, n
+            dense(r(i), c(i)) = dense(r(i), c(i)) + v(i)
+        end do
+        do j = 1, ncol
+            do i = A%col_ptr(j), A%col_ptr(j + 1) - 1
+                if (abs(A%val(i) - dense(A%row_idx(i), j)) > 0) error stop 'order of the sum'
+            end do
+        end do
+        print '(a)', 'large triplet set matches the dense sum'
+    end subroutine large
 end program
