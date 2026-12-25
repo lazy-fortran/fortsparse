@@ -719,33 +719,62 @@ contains
     end subroutine column_order
 
     !> Stable counting sort of perm by key(perm(:)); keys lie in [1, nkey].
+    !> Each thread counts and places one block of perm. A key's blocks follow
+    !> each other, so the order does not depend on the number of threads.
     subroutine counting_sort(perm, tmp, key, nkey)
+        !$ use omp_lib, only: omp_get_max_threads
         integer, intent(inout) :: perm(:)
         integer, intent(inout) :: tmp(:)
         integer, intent(in)    :: key(:)
         integer, intent(in)    :: nkey
 
-        integer, allocatable :: count(:)
-        integer              :: i, k, pos, n
+        integer, allocatable :: count(:, :)
+        integer              :: i, k, n, b, nblock, pos, next
 
         n = size(perm)
         if (n == 0) return
-        allocate (count(nkey + 1))
-        count = 0
+        nblock = 1
+        ! The counts of all blocks stay below a quarter of the entries.
+        !$ if (n >= TRIPLET_MIN_NNZ) nblock = max(1, min(omp_get_max_threads(), n/4/nkey))
+        allocate (count(nkey, nblock))
+        !$omp parallel do default(shared) private(b, i, k) num_threads(nblock)
+        do b = 1, nblock
+            count(:, b) = 0
+            do i = block_end(b - 1) + 1, block_end(b)
+                k = key(perm(i))
+                count(k, b) = count(k, b) + 1
+            end do
+        end do
+        !$omp end parallel do
+        pos = 0
+        do k = 1, nkey
+            do b = 1, nblock
+                next = pos + count(k, b)
+                count(k, b) = pos
+                pos = next
+            end do
+        end do
+        !$omp parallel default(shared) private(b, i, k) num_threads(nblock)
+        !$omp do
+        do b = 1, nblock
+            do i = block_end(b - 1) + 1, block_end(b)
+                k = key(perm(i))
+                count(k, b) = count(k, b) + 1
+                tmp(count(k, b)) = perm(i)
+            end do
+        end do
+        !$omp end do
+        !$omp do
         do i = 1, n
-            k = key(perm(i))
-            count(k + 1) = count(k + 1) + 1
+            perm(i) = tmp(i)
         end do
-        do k = 2, nkey + 1
-            count(k) = count(k) + count(k - 1)
-        end do
-        do i = 1, n
-            k = key(perm(i))
-            pos = count(k) + 1
-            tmp(pos) = perm(i)
-            count(k) = pos
-        end do
-        perm = tmp
+        !$omp end do
+        !$omp end parallel
+    contains
+        pure integer function block_end(b)
+            integer, intent(in) :: b
+            block_end = int(int(n, i8)*b/nblock)
+        end function block_end
     end subroutine counting_sort
 
     !> Compress sorted real triplets, summing duplicate (row, col) pairs.
