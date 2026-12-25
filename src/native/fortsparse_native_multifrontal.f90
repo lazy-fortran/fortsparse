@@ -883,25 +883,50 @@ contains
         real(dp), allocatable, intent(out) :: scaled(:)
         integer, parameter :: sweeps = 20
         integer :: c, p, sweep, change(n)
+        real(dp) :: largest, factor(n)
+        logical :: exact
         allocate (power(n), source=0)
-        allocate (scaled(ptr(n + 1) - 1))
-        scaled = val(:size(scaled))
+        exact = .true.
         do sweep = 1, sweeps
+            ! 2^power is exact in this range. scale covers the rest.
+            exact = maxval(abs(power)) < 500
+            if (exact) factor = scale(1.0_dp, power)
+            !$omp parallel do schedule(static) private(p, largest)
             do c = 1, n
+                largest = 0
+                if (exact) then
+                    do p = ptr(c), ptr(c + 1) - 1
+                        largest = max(largest, abs(val(p))*(factor(row(p))*factor(c)))
+                    end do
+                else
+                    do p = ptr(c), ptr(c + 1) - 1
+                        largest = max(largest, scale(abs(val(p)), power(row(p)) + power(c)))
+                    end do
+                end if
+                ! Division towards zero ends at maxima in [1/4, 2). Rounding would step to and fro.
                 change(c) = 0
-                associate (column => scaled(ptr(c):ptr(c + 1) - 1))
-                    if (any(column /= 0.0_dp)) &
-                        change(c) = -nint(exponent(maxval(abs(column)))/2.0_dp)
-                end associate
+                if (largest > 0) change(c) = -exponent(largest)/2
             end do
+            !$omp end parallel do
             if (all(change == 0)) exit
             power = power + change
-            do c = 1, n
+        end do
+        exact = maxval(abs(power)) < 500
+        if (exact) factor = scale(1.0_dp, power)
+        allocate (scaled(ptr(n + 1) - 1))
+        !$omp parallel do schedule(static) private(p)
+        do c = 1, n
+            if (exact) then
+                do p = ptr(c), ptr(c + 1) - 1
+                    scaled(p) = val(p)*(factor(row(p))*factor(c))
+                end do
+            else
                 do p = ptr(c), ptr(c + 1) - 1
                     scaled(p) = scale(val(p), power(row(p)) + power(c))
                 end do
-            end do
+            end if
         end do
+        !$omp end parallel do
     end subroutine equilibrate
 
     subroutine paired_order(n, ptr, row, val, sp, si, u, nested, perm, inverse, mate, &

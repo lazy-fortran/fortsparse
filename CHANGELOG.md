@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The symmetric scaling of the multifrontal LDL^T stops when it has converged. Rounding moved a column with the
+  maximum 1 to and fro, so every factorization made all 20 sweeps, and each sweep rewrote the matrix. A
+  block-tridiagonal Hermitian matrix with 1.7e8 real entries factors in 7.2 s, before 9.3 s (4 threads, Apple M3
+  Ultra).
 - The AMD ordering of a symmetric matrix checks the symmetry of the pattern in
   one pass instead of a search per entry. On a block-tridiagonal
   pattern with 2e8 entries the ordering takes 1.9 s, before 4.0 s (Apple M3
