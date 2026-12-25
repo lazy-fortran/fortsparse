@@ -1694,7 +1694,7 @@ contains
                 self%slu_factor%growth_limit=self%options%pivot_growth_limit
                 call supernodal_numeric(self,ptr,rows,values,status)
                 if (status_ok(status)) then
-                    reason=self%slu_factor%gate_reason()
+                    reason=factor_gate(self)
                     if (len_trim(reason)==0 .or. reason=='GROWTH') then
                         call supernodal_validate(self,n,ptr,rows,values,ledger,passed,status, &
                             force=reason=='GROWTH')
@@ -1733,7 +1733,7 @@ contains
             self%slu_factor%growth_limit=self%options%pivot_growth_limit
             call supernodal_numeric(self,ptr,rows,values,status)
             if (.not.status_ok(status) .and. .not.self%slu_factor%nonfinite) goto 800
-            reason=self%slu_factor%gate_reason()
+            reason=factor_gate(self)
             ! Growth above the gate bounds the unrefined error only: the factor
             ! stays when its refined solve reaches the backward-error gate,
             ! and its solves are then always refined.
@@ -1837,6 +1837,18 @@ contains
             call supernodal_validate_complex(self,n,ptr,rows,values,ledger,passed,status,must)
         end select
     end subroutine supernodal_validate
+
+    function factor_gate(self) result(reason)
+        class(native_general_backend_t), intent(in) :: self
+        character(16) :: reason
+        if (self%options%verify_perturbed) then
+            reason=self%slu_factor%gate_reason()
+        else
+            ! The Krylov solve of the caller corrects any number of perturbed
+            ! pivots, while the scalar LU is serial and can take many times as long.
+            reason=self%slu_factor%gate_reason(perturb_limit=huge(1))
+        end if
+    end function factor_gate
 
     subroutine supernodal_numeric(self,ptr,rows,values,status)
         class(native_general_backend_t), intent(inout) :: self

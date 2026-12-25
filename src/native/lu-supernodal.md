@@ -183,7 +183,7 @@ Delayed pivots: restricted pivoting below the root still left growth of 2-4e5 on
 
 - **Factor-time gates (cheap, deterministic).** Any of these sets `fallback_reason` and triggers a refactorization with the existing `lu_factor_t` (threshold 0.1, structural-matching preference plus AMD/ND, as today):
   - (a) non-finite panel entry;
-  - (b) `perturbed_pivots > perturb_limit` (default: more than max(0, n/1000), measured on the corpus);
+  - (b) `perturbed_pivots > perturb_limit` (default: more than max(0, n/1000), measured on the corpus), not applied with `verify_perturbed = .false.`, where the caller corrects the factor with its Krylov solve;
   - (c) `max_growth > 1/(64·√eps)`.
 - **Mandatory validation.** Perturbed pivots > 0, or option `verify_factor` (default ON while opt-in), run one validation solve at factor time: b = A·x̂ for a fixed deterministic x̂. Refine with `refine_real` (:1235) against the retained ORIGINAL A, and compute `backward_error` (:157) independently.
   - If ≤3 steps do not reach the existing ≤32·eps gate, fall back (reason `REFINEMENT`).

@@ -74,6 +74,9 @@ program test_fortsparse_slu_fallback
     call check(stats%lu_method_used == FORTSPARSE_LU_SCALAR, 'fallback method')
     call check(stats%matching_used == FORTSPARSE_MATCHING_STRUCTURAL, 'fallback matching')
     call check(stats%perturbed_pivots == 2, 'attempt counters kept after fallback')
+    call run(a, FORTSPARSE_LU_SUPERNODAL, tight, 0_i8, status, stats, keep=.true.)
+    call check(status_ok(status) .and. .not. stats%lu_fallback .and. stats%perturbed_pivots == 2, &
+        'factor of a preconditioner kept beyond the perturbation limit')
 
     ! Banded, badly scaled: threshold pivoting needs more than the static
     ! structure, so a cap admitting the supernodal attempt refuses the
