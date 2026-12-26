@@ -23,11 +23,11 @@ source-form = "free"
 [preprocess.cpp]
 
 [dependencies]
-fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "489a7a40d4e7e6b2d6b1b74356b6bf03b2799719" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "f60da1cafc159175cab413cada209b8a4757771f" }
 
 # Plots of the documentation examples
 [dev-dependencies]
-fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "29464c018da27b18f87b6c5fa1c83b3ebcda33a3" }
+fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "824b2b5a5097afc5373c77798ef3a54faff08e73" }
 
 [extra.fdoc]
 project = "fortsparse"
