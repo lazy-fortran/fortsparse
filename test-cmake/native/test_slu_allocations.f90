@@ -4,7 +4,7 @@ program test_slu_allocations
     ! operations call the allocator zero times, also for an OpenMP subtree
     ! task team (FortSparse code only: the shared OpenMP runtime's own task
     ! descriptors are outside this static wrapper).
-    use fortsparse_kinds, only: dp, i8
+    use fortsparse_kinds, only: dp
     use fortsparse_memory, only: memory_budget_t
     use fortsparse_status, only: fortsparse_status_t, FORTSPARSE_OK
     use fortsparse_native_slu, only: slu_factor_t

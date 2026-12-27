@@ -7,7 +7,7 @@
 ! Prints factor nnz, pivot departures, original-COO real128 backward errors.
 program lu_probe
     use, intrinsic :: iso_c_binding, only: c_int
-    use, intrinsic :: iso_fortran_env, only: real64, int64, int32
+    use, intrinsic :: iso_fortran_env, only: real64, int64
     use fortsparse_csc, only: csc_t, csc_from_triplet
     use fortsparse_status, only: fortsparse_status_t
     use fortsparse_native_matching, only: structural_row_matching, matching_graph_rows

@@ -6,7 +6,7 @@ program test_fortsparse_slu_factor
     use fortsparse_kinds, only: dp, i8
     use fortsparse_status, only: fortsparse_status_t, FORTSPARSE_OK, &
         FORTSPARSE_INVALID_MATRIX
-    use fortsparse_native_slu, only: slu_factor_t, SLU_ORDER_AMD, SLU_ORDER_ND
+    use fortsparse_native_slu, only: slu_factor_t, SLU_ORDER_AMD
     use fortsparse, only: csc_t, csc_from_triplet, sparse_solver_t, &
         sparse_factor_stats_t, sparse_factor, sparse_solve, sparse_factor_stats, &
         sparse_destroy, FORTSPARSE_BACKEND_NATIVE, FORTSPARSE_LU_SUPERNODAL

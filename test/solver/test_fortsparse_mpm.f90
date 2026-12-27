@@ -301,14 +301,14 @@ contains
     subroutine edge_cases()
         integer :: ptr0(1), rows0(0), cm0(0), iw0(0), ptr1(2), rows1(1), cm1(1)
         integer :: iw1(6)
-        real(dp) :: v0(0), u0(0), w0(0), rw0(0), u1(1), v1(1), rw1(3), dr1(1), dc1(1)
+        real(dp) :: v0(0), u0(0), w0(0), rw0(0), dr0(0), dc0(0), u1(1), v1(1), rw1(3), dr1(1), dc1(1)
         type(fortsparse_status_t) :: status
         type(mpm_stats_t) :: stats
         ptr0 = 1
         call max_product_matching(0, ptr0, rows0, v0, cm0, u0, w0, iw0, rw0, &
                                   status, stats)
         call check(status_ok(status), 'n = 0 is valid')
-        call mpm_scaling(0, ptr0, rows0, v0, u0, w0, rw0, rw0, status)
+        call mpm_scaling(0, ptr0, rows0, v0, u0, w0, dr0, dc0, status)
         call check(status_ok(status), 'n = 0 scaling')
         ptr1 = [1, 2]; rows1 = 1
         call max_product_matching(1, ptr1, rows1, [-3.0_dp], cm1, u1, v1, iw1, &

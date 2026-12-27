@@ -3,7 +3,7 @@ module fortsparse_precision_csr
     use, intrinsic :: iso_fortran_env, only: real32, real64, int64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortnum_precision, only: FP64, FP32, precision_policy_t, &
-        precision_pair_t, STAGE_PRECONDITION
+        precision_pair_t
     use fortnum_precision_vector, only: precision_vector_t
     use fortnum_refinement, only: mixed_refine, refinement_solver_t
     use fortnum_krylov, only: real_fgmres, real_linear_operator_t

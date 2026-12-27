@@ -515,7 +515,7 @@ contains
         end if
         if (.not. status_ok(status)) then
             if (status%code /= FORTSPARSE_INVALID_MATRIX) &
-                call status_set(status, FORTSPARSE_SINGULAR, status%msg)
+                call status_set(status, FORTSPARSE_SINGULAR, (status%msg))
             return
         end if
         self%scaling_log10_range = max(mstats%log_range_dr, mstats%log_range_dc)

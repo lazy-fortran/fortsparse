@@ -6,7 +6,7 @@ module fortsparse_native_supernodes
         FORTSPARSE_INVALID_MATRIX, FORTSPARSE_OUT_OF_MEMORY, &
         FORTSPARSE_NOT_FACTORED, FORTSPARSE_INDEX_OVERFLOW, &
         FORTSPARSE_BACKEND_UNAVAILABLE, FORTSPARSE_INTERNAL_ERROR, &
-        FORTSPARSE_NOT_POSITIVE_DEFINITE, FORTSPARSE_RESOURCE_LIMIT, FORTSPARSE_SINGULAR
+        FORTSPARSE_NOT_POSITIVE_DEFINITE, FORTSPARSE_RESOURCE_LIMIT
     use fortnum_blas, only: dgemm => fortnum_dgemm
     use fortnum_blas12, only: dgemv => fortnum_dgemv, dtrsv => fortnum_dtrsv
     use fortnum_blas3, only: dsyrk => fortnum_dsyrk

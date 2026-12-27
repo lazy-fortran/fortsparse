@@ -7,7 +7,7 @@ program bench_fortsparse_mumps
     ! iterative refinement first.
     ! p3: size = cells per side (n ~ 9 size^2); lap: size = grid side.
     use, intrinsic :: iso_fortran_env, only: int64
-    use fortsparse, only: dp, i8, csc_t, csc_matvec, sparse_solver_t, &
+    use fortsparse, only: dp, csc_t, sparse_solver_t, &
         sparse_factor, sparse_solve, sparse_solve_block, sparse_destroy, &
         sparse_factor_stats, sparse_factor_stats_t, fortsparse_status_t, &
         status_ok, FORTSPARSE_BACKEND_MUMPS, FORTSPARSE_BACKEND_SUPERLU, FORTSPARSE_SYM_SPD

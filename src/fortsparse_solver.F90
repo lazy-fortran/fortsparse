@@ -12,7 +12,7 @@ module fortsparse_solver
     use fortsparse_status, only: fortsparse_status_t, status_set, status_ok, &
         FORTSPARSE_OK, FORTSPARSE_NOT_FACTORED, &
         FORTSPARSE_BACKEND_UNAVAILABLE, FORTSPARSE_INVALID_MATRIX
-    use fortsparse_csc, only: csc_t, csc_z_t, csc_is_valid, csc_matvec
+    use fortsparse_csc, only: csc_t, csc_z_t, csc_is_valid
     use fortsparse_backend, only: sparse_backend_t, sparse_options_t, &
         sparse_factor_stats_t, &
         FORTSPARSE_SYM_GENERAL, FORTSPARSE_SYM_SPD, FORTSPARSE_SYM_INDEFINITE, &

@@ -4,7 +4,7 @@ program bench_spd_cholmod
         c_associated
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use spd_fixtures, only: fixture_t, make_fixture, fixture_product, &
+    use spd_fixtures, only: fixture_t, make_fixture, &
         backward_error, wall_time, fixture_spd_update, fixture_known_rhs
     implicit none
     interface
