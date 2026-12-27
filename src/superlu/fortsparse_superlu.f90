@@ -9,7 +9,7 @@ module fortsparse_superlu
     use fortsparse_kinds, only: dp, i8
     use fortsparse_backend, only: sparse_backend_t, FORTSPARSE_SYM_GENERAL, &
                                   FORTSPARSE_OP_NORMAL
-    use fortsparse_csc, only: csc_t, csc_z_t, csc_matvec
+    use fortsparse_csc, only: csc_t, csc_z_t
     use fortsparse_status, only: fortsparse_status_t, status_set, &
         FORTSPARSE_OK, FORTSPARSE_SINGULAR, FORTSPARSE_INTERNAL_ERROR, &
         FORTSPARSE_OUT_OF_MEMORY, FORTSPARSE_INDEX_OVERFLOW, &

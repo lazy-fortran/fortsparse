@@ -5,7 +5,7 @@ module fortsparse_ipc_proto
     ! helper agree on the layout. Also resolves the helper binary from the
     ! environment or PATH. No UMFPACK symbol appears here.
     use, intrinsic :: iso_c_binding, only: c_int32_t, c_int64_t, c_char, &
-        c_size_t, c_null_char, c_double
+        c_size_t, c_double
     implicit none
     private
 

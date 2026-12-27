@@ -1,6 +1,6 @@
 program test_native_lu_compensated
     use fortsparse_kinds, only: dp,i8
-    use fortsparse_native_lu, only: lu_factor_t,LU_NORMAL,LU_TRANSPOSE,LU_ADJOINT
+    use fortsparse_native_lu, only: lu_factor_t,LU_NORMAL,LU_ADJOINT
     use fortsparse_native_lu_z, only: lu_factor_z_t
     use fortsparse_status
 #ifdef FS_HAVE_ALLOC_PROBE
