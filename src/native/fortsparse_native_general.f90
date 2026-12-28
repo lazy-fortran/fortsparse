@@ -2089,10 +2089,10 @@ contains
         call move_alloc(self%original_rows,rows)
         if (self%is_complex) then
             call move_alloc(self%original_zvalues,zvalues)
-            call supernodal_fallback(self,self%n,ptr,rows,zvalues,.true.,'SOLVE',fallback)
+            call supernodal_fallback(self,(self%n),ptr,rows,zvalues,.true.,'SOLVE',fallback)
         else
             call move_alloc(self%original_values,values)
-            call supernodal_fallback(self,self%n,ptr,rows,values,.true.,'SOLVE',fallback)
+            call supernodal_fallback(self,(self%n),ptr,rows,values,.true.,'SOLVE',fallback)
         end if
         if (status_ok(fallback)) then
             call status_set(status,FORTSPARSE_OK,'')
