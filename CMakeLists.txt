@@ -105,7 +105,7 @@ if(NOT TARGET fortnum)
     endif()
     FetchContent_Declare(fortnum
         GIT_REPOSITORY https://github.com/lazy-fortran/fortnum.git
-        GIT_TAG bc7a8ad597702c8a29b167dfd71ebd2ad99a5817)
+        GIT_TAG dfda66498a1a7507b3bafa99ef57f7abf7ef66bd)
     FetchContent_MakeAvailable(fortnum)
 endif()
 include(cmake/fortsparse_blas.cmake)
