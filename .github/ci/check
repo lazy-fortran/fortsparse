@@ -1,8 +1,6 @@
 #!/bin/sh
-# Merge-queue check. The native solvers: the tests the landed
-# change affects, fo test --since its base (a changed source selects its
-# users, a moved dependency pin those of what changed between the pins, a
-# changed build description the whole suite). The external back ends, which
+# Merge-queue check. The native solvers: fo test runs those that
+# have not passed with the same contents. The external back ends, which
 # the fpm build does not cover: the ci-cmake tier of ci/run.sh through CMake.
 # The runner image has no SuperLU or SuiteSparse packages, so CMake fetches
 # and builds them (FORTSPARSE_USE_SYSTEM_DEPS stays off). Build trees stay
@@ -12,16 +10,10 @@ jobs=${CHECK_JOBS:-4}
 FC=${FC:-gfortran}
 export FC
 export OPENBLAS_NUM_THREADS=1 OMP_DYNAMIC=FALSE OMP_WAIT_POLICY=passive
-candidate=$(git rev-parse HEAD)
-base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD~1)
-if [ "$base" = "$candidate" ]; then
-    base=$(git rev-parse HEAD~1)
-fi
-
 OMP_NUM_THREADS=8
 export OMP_NUM_THREADS
 fo build
-fo test --since "$base"
+fo test
 
 OMP_NUM_THREADS=1
 cmake -DFORTSPARSE_CHECK_BUILD_DIR=build/ci-cmake \
