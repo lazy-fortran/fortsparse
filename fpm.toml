@@ -23,11 +23,11 @@ source-form = "free"
 [preprocess.cpp]
 
 [dependencies]
-fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "3ca42bfff96c50ee81cd7db2a7724cedd3568be5" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "bc7a8ad597702c8a29b167dfd71ebd2ad99a5817" }
 
 # Plots of the documentation examples
 [dev-dependencies]
-fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "e29495c91193ceca8a37ea22f443a68a30e103b9" }
+fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "55912effe13bb09374dfd606b49c41dbe7f7c3cf" }
 
 [extra.fdoc]
 project = "fortsparse"
@@ -67,3 +67,6 @@ md_extensions = ["markdown.extensions.toc"]
 
 [extra.fo.doc]
 examples = ["first_solve", "assembly", "direct_solve", "iterative_solve"]
+
+[extra.fo]
+raise-pins = true
