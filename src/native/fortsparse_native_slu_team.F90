@@ -12,16 +12,20 @@ submodule (fortsparse_native_slu) fortsparse_native_slu_team
 contains
     module subroutine build_team(self)
         class(slu_factor_t), intent(inout) :: self
-        integer :: s, parent(self%node_count), size1(self%node_count), owner(self%n)
-        integer(i8) :: work(self%node_count), limit
-        integer :: m, w, threads, branches, tops
-        logical :: top(self%node_count)
+        ! Automatic arrays would allocate also for factors without a team.
+        integer, allocatable :: parent(:), size1(:), owner(:)
+        integer(i8), allocatable :: work(:)
+        integer(i8) :: limit
+        integer :: s, m, w, threads, branches, tops
+        logical, allocatable :: top(:)
         call free_team(self)
         threads = self%requested_threads
         !$ if (threads < 1) threads = omp_get_max_threads()
         ! The columns of carry stay well below the factors they help to read.
         threads = int(min(int(threads, i8), self%factor_nnz/(4_i8*max(self%n, 1))))
         if (self%factor_nnz < self%team_min_nnz .or. threads < 2) return
+        allocate(parent(self%node_count), size1(self%node_count), owner(self%n), &
+            work(self%node_count), top(self%node_count))
         do s = 1, self%node_count
             owner(self%panels(s)%first:self%panels(s)%first+self%panels(s)%width-1) = s
         end do
