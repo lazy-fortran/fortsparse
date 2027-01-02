@@ -5,6 +5,8 @@ module fortsparse_native_residual
     use fortsparse_spd_leaves, only: spd_update, spd_divide
     use fortsparse_lu_leaves, only: lu_z_update, lu_z_finite
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    use, intrinsic :: iso_fortran_env, only: i8 => int64
+    !$ use omp_lib, only: omp_get_max_threads
     implicit none
     private
     public :: native_original_norms, native_residual_error
@@ -14,7 +16,39 @@ module fortsparse_native_residual
     interface native_residual_error
         module procedure residual_real, residual_complex
     end interface
+    integer, parameter :: entries_per_thread=32768
 contains
+    pure integer function first_entry(rows,from,to,first) result(lo)
+        ! First position in from:to-1 with a row of at least first, for
+        ! ascending rows. first=1 needs no order.
+        integer, intent(in) :: rows(:),from,to,first
+        integer :: hi,mid
+        lo=from
+        if (first<=1) return
+        hi=to
+        do while (lo<hi)
+            mid=lo+(hi-lo)/2
+            if (rows(mid)<first) then
+                lo=mid+1
+            else
+                hi=mid
+            end if
+        end do
+    end function first_entry
+
+    logical function ascending(ptr,rows,threads)
+        integer, intent(in) :: ptr(:),rows(:),threads
+        integer :: j,p
+        ascending=.true.
+        !$omp parallel do schedule(static) num_threads(threads) private(p) reduction(.and.:ascending)
+        do j=1,size(ptr)-1
+            do p=ptr(j)+1,ptr(j+1)-1
+                ascending=ascending .and. rows(p)>=rows(p-1)
+            end do
+        end do
+        !$omp end parallel do
+    end function ascending
+
     subroutine norms_real(n,ptr,rows,values,scratch,matrix_norm,transpose_norm,status)
         integer, intent(in) :: n,ptr(:),rows(:)
         real(dp), intent(in) :: values(:)
@@ -59,29 +93,41 @@ contains
         real(dp), intent(out), optional :: componentwise
         real(dp) :: rn,xn,bn
         real(dp) :: coefficient
-        integer :: j,p,i
-        logical :: both
+        integer :: j,p,i,threads
+        logical :: both,sorted
         both=present(denominator) .and. present(componentwise)
+        threads=1
+        !$ threads=min(omp_get_max_threads(),max(1,size(rows)/entries_per_thread))
         residual=rhs
         if (both) then
             componentwise=-1.0_dp
             denominator=abs(rhs)
         end if
-        do j=1,size(x)
-            do p=ptr(j),ptr(j+1)-1
-                i=rows(p)
-                coefficient=values(p)
-                if (operation==0) then
-                    residual(i)=spd_update(residual(i),coefficient,x(j))
-                    if (both) denominator(i)=spd_update(denominator(i), &
-                        -abs(coefficient),abs(x(j)))
-                else
+        sorted=.false.
+        !$ if (operation==0) sorted=threads>1 .and. ascending(ptr,rows,threads)
+        if (operation/=0) then
+            !$omp parallel do schedule(static) num_threads(threads) if(threads>1) &
+            !$omp private(p,i,coefficient)
+            do j=1,size(x)
+                do p=ptr(j),ptr(j+1)-1
+                    i=rows(p)
+                    coefficient=values(p)
                     residual(j)=spd_update(residual(j),coefficient,x(i))
                     if (both) denominator(j)=spd_update(denominator(j), &
                         -abs(coefficient),abs(x(i)))
-                end if
+                end do
             end do
-        end do
+            !$omp end parallel do
+        else if (sorted) then
+            !$omp parallel do schedule(static,1) num_threads(threads)
+            do i=1,threads
+                call subtract_rows(int((int(i-1,i8)*size(x))/threads)+1, &
+                    int((int(i,i8)*size(x))/threads))
+            end do
+            !$omp end parallel do
+        else
+            call subtract_rows(1,size(x))
+        end if
         rn=0.0_dp
         xn=0.0_dp
         bn=0.0_dp
@@ -105,6 +151,26 @@ contains
             componentwise=max(componentwise,componentwise_ratio(abs(residual(i)), &
                 denominator(i),size(x)))
         end do
+    contains
+        subroutine subtract_rows(first,last)
+            ! The rows first:last of b-Ax. Every row is summed in the order of
+            ! the columns, so the result does not depend on the threads.
+            integer, intent(in) :: first,last
+            real(dp) :: coefficient
+            real(dp) :: size_x
+            integer :: i,j,p
+            size_x=0.0_dp
+            do j=1,size(x)
+                if (both) size_x=abs(x(j))
+                do p=first_entry(rows,ptr(j),ptr(j+1),first),ptr(j+1)-1
+                    i=rows(p)
+                    if (i>last) exit
+                    coefficient=values(p)
+                    residual(i)=spd_update(residual(i),coefficient,x(j))
+                    if (both) denominator(i)=spd_update(denominator(i),-abs(coefficient),size_x)
+                end do
+            end do
+        end subroutine subtract_rows
     end subroutine residual_real
 
     subroutine norms_complex(n,ptr,rows,values,scratch,matrix_norm,transpose_norm,status)
@@ -151,30 +217,42 @@ contains
         real(dp), intent(out), optional :: componentwise
         real(dp) :: rn,xn,bn
         complex(dp) :: coefficient
-        integer :: j,p,i
-        logical :: both
+        integer :: j,p,i,threads
+        logical :: both,sorted
         both=present(denominator) .and. present(componentwise)
+        threads=1
+        !$ threads=min(omp_get_max_threads(),max(1,size(rows)/entries_per_thread))
         residual=rhs
         if (both) then
             componentwise=-1.0_dp
             denominator=abs(rhs)
         end if
-        do j=1,size(x)
-            do p=ptr(j),ptr(j+1)-1
-                i=rows(p)
-                coefficient=values(p)
-                if (operation==2) coefficient=conjg(coefficient)
-                if (operation==0) then
-                    residual(i)=lu_z_update(residual(i),coefficient,x(j))
-                    if (both) denominator(i)=spd_update(denominator(i), &
-                        -abs(coefficient),abs(x(j)))
-                else
+        sorted=.false.
+        !$ if (operation==0) sorted=threads>1 .and. ascending(ptr,rows,threads)
+        if (operation/=0) then
+            !$omp parallel do schedule(static) num_threads(threads) if(threads>1) &
+            !$omp private(p,i,coefficient)
+            do j=1,size(x)
+                do p=ptr(j),ptr(j+1)-1
+                    i=rows(p)
+                    coefficient=values(p)
+                    if (operation==2) coefficient=conjg(coefficient)
                     residual(j)=lu_z_update(residual(j),coefficient,x(i))
                     if (both) denominator(j)=spd_update(denominator(j), &
                         -abs(coefficient),abs(x(i)))
-                end if
+                end do
             end do
-        end do
+            !$omp end parallel do
+        else if (sorted) then
+            !$omp parallel do schedule(static,1) num_threads(threads)
+            do i=1,threads
+                call subtract_rows(int((int(i-1,i8)*size(x))/threads)+1, &
+                    int((int(i,i8)*size(x))/threads))
+            end do
+            !$omp end parallel do
+        else
+            call subtract_rows(1,size(x))
+        end if
         rn=0.0_dp
         xn=0.0_dp
         bn=0.0_dp
@@ -198,6 +276,26 @@ contains
             componentwise=max(componentwise,componentwise_ratio(abs(residual(i)), &
                 denominator(i),size(x)))
         end do
+    contains
+        subroutine subtract_rows(first,last)
+            ! The rows first:last of b-Ax. Every row is summed in the order of
+            ! the columns, so the result does not depend on the threads.
+            integer, intent(in) :: first,last
+            complex(dp) :: coefficient
+            real(dp) :: size_x
+            integer :: i,j,p
+            size_x=0.0_dp
+            do j=1,size(x)
+                if (both) size_x=abs(x(j))
+                do p=first_entry(rows,ptr(j),ptr(j+1),first),ptr(j+1)-1
+                    i=rows(p)
+                    if (i>last) exit
+                    coefficient=values(p)
+                    residual(i)=lu_z_update(residual(i),coefficient,x(j))
+                    if (both) denominator(i)=spd_update(denominator(i),-abs(coefficient),size_x)
+                end do
+            end do
+        end subroutine subtract_rows
     end subroutine residual_complex
 
     ! One row of the componentwise (Oettli-Prager) backward error

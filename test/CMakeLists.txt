@@ -194,6 +194,10 @@ if(TARGET test_fortsparse_slu_threads)
         LABELS "native;lu;fast" TIMEOUT 60
         ENVIRONMENT "OPENBLAS_NUM_THREADS=1;OMP_NUM_THREADS=1")
 endif()
+fortsparse_add_test(test_fortsparse_residual_threads
+    solver/test_fortsparse_residual_threads.f90)
+set_tests_properties(test_fortsparse_residual_threads PROPERTIES
+    LABELS "native;fast" TIMEOUT 60)
 fortsparse_add_test(test_fortsparse_supernode_memory
     solver/test_fortsparse_supernode_memory.f90)
 set_tests_properties(test_fortsparse_supernode_memory PROPERTIES
