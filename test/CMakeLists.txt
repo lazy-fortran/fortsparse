@@ -245,6 +245,10 @@ target_link_libraries(test_native_order_amd PRIVATE fortsparse)
 add_test(NAME test_native_order_amd COMMAND test_native_order_amd)
 set_tests_properties(test_native_order_amd PROPERTIES LABELS "native;fast" TIMEOUT 60)
 fortsparse_add_test(test_fortsparse_csc csc/test_fortsparse_csc.f90)
+fortsparse_add_test(test_fortsparse_csc_sum
+    csc/test_fortsparse_csc_sum.f90)
+set_tests_properties(test_fortsparse_csc_sum PROPERTIES
+    LABELS "fast" TIMEOUT 60 ENVIRONMENT "OMP_NUM_THREADS=4")
 fortsparse_add_test(test_fortsparse_csc_triplet_chunks
     csc/test_fortsparse_csc_triplet_chunks.f90)
 fortsparse_add_test(test_fortsparse_matvec_omp csc/test_fortsparse_matvec_omp.f90)

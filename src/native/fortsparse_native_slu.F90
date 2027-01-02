@@ -51,7 +51,7 @@ module fortsparse_native_slu
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     ! Continued !$ lines break flang -E: it puts #line between the continuations.
     !$ use omp_lib, only: omp_get_num_threads, omp_get_max_threads, omp_set_num_threads
-    !$ use omp_lib, only: omp_in_parallel
+    !$ use omp_lib, only: omp_in_parallel, omp_get_thread_num
     use fortnum_blas, only: dgemm_ws => fortnum_dgemm_ws, fortnum_dgemm_lwork, &
         fortnum_zgemm_lwork
     use fortnum_blas3, only: dtrsm_ws => fortnum_dtrsm_ws, fortnum_dtrsm_lwork, &
@@ -177,6 +177,16 @@ module fortsparse_native_slu
         ! variants), one column per thread; a call outside a parallel region
         ! may use all columns. Allocated with use_blas only.
         real(dp), allocatable, private :: blas_work(:,:)
+        ! Shared normal solves of real factors with at least team_min_nnz entries
+        ! (not under a host cap or LOW_MEMORY), see fortsparse_native_slu_team:
+        ! supernodes of every branch of the tree, those of the top, and per
+        ! thread what a branch takes from the unknowns of the top. Built with
+        ! the first factor after an analysis, not part of plan_bytes. team is the
+        ! number of threads, 0 for the serial solve.
+        integer(i8) :: team_min_nnz = 1000000_i8
+        integer :: team = 0
+        integer, allocatable, private :: branch_first(:), branch_last(:), tops(:)
+        real(dp), allocatable, private :: carry(:,:)
     contains
         procedure, private :: analyze_real, analyze_complex
         generic :: analyze => analyze_real, analyze_complex
@@ -234,6 +244,15 @@ module fortsparse_native_slu
         module subroutine factor_tasks_z(self)
             class(slu_factor_t), target, intent(inout) :: self
         end subroutine factor_tasks_z
+        module subroutine build_team(self)
+            class(slu_factor_t), intent(inout) :: self
+        end subroutine build_team
+        module subroutine free_team(self)
+            class(slu_factor_t), intent(inout) :: self
+        end subroutine free_team
+        module subroutine team_normal(self)
+            class(slu_factor_t), intent(inout) :: self
+        end subroutine team_normal
         module subroutine solve_complex(self, x, status, operation)
             class(slu_factor_t), intent(inout) :: self
             complex(dp), intent(inout) :: x(:)
@@ -1640,6 +1659,7 @@ contains
         if (allocated(self%blas_work)) deallocate(self%blas_work)
         if (allocated(self%map_ptr)) deallocate(self%map_ptr)
         if (allocated(self%map_rows)) deallocate(self%map_rows)
+        call free_team(self)
         if (allocated(self%map_pos)) deallocate(self%map_pos)
         self%map_nnz = 0
         self%map_ready = .false.
@@ -1810,6 +1830,8 @@ contains
             if (.not. status_ok(status)) return
             self%delay_rounds = round+1
         end do
+        if (self%map_allowed .and. (self%numeric_calls == 1 .or. self%delay_rounds > 0)) &
+            call build_team(self)
         call finish_factor(self, started, status)
     end subroutine factor_real
 
@@ -2569,8 +2591,11 @@ contains
         type(fortsparse_status_t), intent(out) :: status
         integer, optional, intent(in) :: operation
         integer :: op, k
+        logical :: shared
         op = 0
         if (present(operation)) op = operation
+        shared = self%team > 1
+        !$ if (omp_in_parallel()) shared = .false.
         call status_set(status, FORTSPARSE_INVALID_MATRIX, &
             'supernodal LU: invalid operation')
         if (op < 0 .or. op > 2) return
@@ -2586,8 +2611,12 @@ contains
             do k = 1, self%n
                 self%solve_work(k) = slu_scale(self%drp(k), x(self%row_old(k)), 1.0_dp)
             end do
-            call forward_normal(self)
-            call backward_normal(self)
+            if (shared) then
+                call team_normal(self)
+            else
+                call forward_normal(self)
+                call backward_normal(self)
+            end if
             do k = 1, self%n
                 x(self%col_old(k)) = slu_scale(self%dcp(k), self%solve_work(k), 1.0_dp)
             end do

@@ -34,8 +34,63 @@ program test_fortsparse_slu_factor
     call check_delayed_leaves(40, .false.)
     call check_delayed_leaves(160, .true.)
     call check_adaptive_delays(40)
+    call check_team(300)
     print '(a,i0,a)', 'supernodal LU factor: ', total_swaps, ' block exchanges verified'
 contains
+    ! Solve by a team of threads against a known solution and the serial solve, on a
+    ! nonsymmetric five-point operator, whose elimination tree has branches and a top.
+    subroutine check_team(side)
+        integer, intent(in) :: side
+        type(slu_factor_t) :: team, alone
+        type(fortsparse_status_t) :: status
+        integer, allocatable :: ptr(:), rows(:)
+        real(dp), allocatable :: values(:), x(:), b(:), one(:), two(:)
+        integer :: n, i, j, k, row, top, step, place
+        integer, parameter :: di(5) = [0, -1, 0, 1, 0], dj(5) = [-1, 0, 0, 0, 1]
+        n = side**2
+        allocate(ptr(n+1), rows(5*n), values(5*n), x(n), b(n))
+        top = 0
+        b = 0.0_dp
+        do j = 1, side
+            do i = 1, side
+                k = i+side*(j-1)
+                ptr(k) = top+1
+                x(k) = sin(0.1_dp*i)+0.01_dp*j
+                do step = 1, 5
+                    if (min(i+di(step), j+dj(step)) < 1) cycle
+                    if (max(i+di(step), j+dj(step)) > side) cycle
+                    row = i+di(step)+side*(j+dj(step)-1)
+                    top = top+1
+                    rows(top) = row
+                    values(top) = merge(4.1_dp, -1.0_dp+0.2_dp*di(step)+0.1_dp*dj(step), step == 3)
+                    b(row) = b(row)+values(top)*x(k)
+                end do
+            end do
+        end do
+        ptr(n+1) = top+1
+        team%team_min_nnz = 0_i8
+        alone%team_min_nnz = huge(alone%team_min_nnz)
+        call team%analyze(n, ptr, rows(:top), values(:top), status, nthreads=4)
+        call check(status%code == FORTSPARSE_OK, 'team analysis')
+        call alone%analyze(n, ptr, rows(:top), values(:top), status)
+        ! The second factor of the same pattern keeps the team.
+        do place = 1, 2
+            call team%factor(ptr, rows(:top), values(:top), status)
+            call check(status%code == FORTSPARSE_OK, 'team factor')
+        end do
+        call alone%factor(ptr, rows(:top), values(:top), status)
+        call check(alone%team == 0, 'serial solve')
+        !$ call check(team%team == 4, 'solve by a team')
+        one = b
+        two = b
+        call team%solve(one, status)
+        call check(status%code == FORTSPARSE_OK, 'team solve')
+        call alone%solve(two, status)
+        call check(maxval(abs(one-two)) < 1e-12_dp*maxval(abs(x)), 'team and serial solve')
+        call check(maxval(abs(one-x)) < 1e-11_dp*maxval(abs(x)), 'team solution')
+        print '(a,i0,a)', 'solve by a team of ', team%team, ' threads'
+    end subroutine check_team
+
     real(dp) function uniform()
         seed = modulo(1103515245_i8*seed+12345_i8, 2147483648_i8)
         uniform = real(seed, dp)/2147483648.0_dp
