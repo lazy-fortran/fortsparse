@@ -16,6 +16,7 @@ target_sources(fortsparse PRIVATE
     fortsparse_backend.f90
     fortsparse_compiler.f90
     fortsparse_csc.f90
+    fortsparse_csc_sum.f90
     fortsparse_inertia.f90
     fortsparse_kinds.f90
     fortsparse_memory.f90
@@ -60,6 +61,7 @@ target_sources(fortsparse PRIVATE
     native/fortsparse_native_supernodes.F90
     native/fortsparse_spd_solve_op.F90
     native/fortsparse_native_slu.F90
+    native/fortsparse_native_slu_team.F90
     native/fortsparse_native_slu_z_factor.F90
     native/fortsparse_native_slu_z_solve.F90
     ipc/fortsparse_ipc_proto.f90

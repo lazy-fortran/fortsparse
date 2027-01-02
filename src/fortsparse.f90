@@ -38,6 +38,7 @@ module fortsparse
     use fortsparse_mixed_lu, only: mixed_lu_t, mixed_lu_z_t, &
         mixed_solve_report_t, mixed_solve_batch, mixed_factor_batch, block_jacobi_apply
     use fortsparse_ilutp, only: sparse_ilutp_t, sparse_ilutp_stats_t
+    use fortsparse_csc_sum, only: csc_sum_t
     use fortsparse_csc, only: csc_t, csc_z_t, csc_from_triplet, csc_is_valid, &
         csc_conjugate_transpose, csc_matmul, csc_matvec, csc_transpose, &
         csc_normalize_symmetric_raw, csc_triplet_plan_t, &
@@ -96,6 +97,7 @@ module fortsparse
     public :: csc_t, csc_z_t, csc_from_triplet, csc_is_valid, csc_matmul
     public :: csc_matvec, csc_transpose
     public :: csc_conjugate_transpose, csc_normalize_symmetric_raw
+    public :: csc_sum_t
     public :: csc_triplet_plan_t, csc_triplet_plan_build, csc_triplet_plan_apply
 
     ! Solver
