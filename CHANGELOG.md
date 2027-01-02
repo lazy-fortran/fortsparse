@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- The supernodal LU collects the symmetrized pattern, clears the panels, assembles the matrix and builds the
+  assembly map with its thread team. The elimination order, the structure and the assembled values are the same.
+  On a matrix of an edge plasma (n = 54 114, 1.6e7 entries, factor with 3e8) a new pattern takes 7.2 to 7.6 s,
+  before 7.8 to 8.3 s, and an old one 3.3 to 3.7 s, before 3.9 to 4.4 s (32 cores of an EPYC).
+- A factor too small for the team solve no longer allocates work arrays for its plan.
 - With `verify_perturbed = .false.`, for a factor that only preconditions a Krylov solve, the supernodal LU no longer
   falls back to the serial scalar LU after more than n/1000 perturbed pivots. A resistive-MHD matrix with n = 39 354
   and 125 perturbed pivots factors within seconds, before in minutes.

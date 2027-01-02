@@ -472,7 +472,7 @@ contains
         type(fortsparse_status_t), intent(out) :: status
         integer, allocatable :: iwork(:), graph(:), order(:), finv(:)
         integer, allocatable :: sidx(:), parent(:), count(:), post(:)
-        integer, allocatable :: head(:), next(:), stack(:), tptr(:), tidx(:)
+        integer, allocatable :: head(:), next(:), stack(:,:), tptr(:), tidx(:)
         ! The symmetrized pattern of A + A^T can exceed huge(0) entries.
         integer(i8), allocatable :: sptr(:)
         integer(c_int), allocatable :: arena(:)
@@ -482,6 +482,7 @@ contains
         integer(i8) :: bytes, mpm_bytes, arena_bytes, output_bytes, symbolic_bytes
         integer(i8) :: sym_entries, len
         logical :: cache
+        integer :: team
 
         call validate_csc(n, ptr, rows, values, status)
         if (.not. status_ok(status)) return
@@ -599,11 +600,14 @@ contains
         ! Phase counts: symmetrized pattern, etree/counts and postorder. The
         ! pattern is sized exactly from the transpose of the graph. Its row
         ! indices stay 32-bit, its 64-bit column pointers count twice.
-        call charge_count(self, ledger, 2_i8*(int(n,i8)+1_i8)+6_i8*n, 4_i8, &
+        ! Every thread that collects the pattern marks labels in its own column.
+        team = self%requested_threads
+        if (self%strict .or. low) team = 1
+        call charge_count(self, ledger, 2_i8*(int(n,i8)+1_i8)+(5_i8+team)*n, 4_i8, &
             SLU_PHASE_COUNTS, status)
         if (.not. status_ok(status)) return
         allocate(sptr(n+1), parent(n), count(n), post(n), head(n), next(n), &
-            stack(n), stat=ierr)
+            stack(n,team), stat=ierr)
         if (ierr /= 0) goto 910
         call charge_count(self, ledger, int(nnz,i8)+int(n,i8)+1_i8, 4_i8, &
             SLU_PHASE_COUNTS, status)
@@ -625,7 +629,7 @@ contains
         if (.not. status_ok(status)) return
         call release(ledger, symbolic_bytes, status)
         if (.not. status_ok(status)) return
-        call etree_postorder(n, parent, count, post, head, next, stack)
+        call etree_postorder(n, parent, count, post, head, next, stack(:,1))
         ! Final order: new k is matched index order(post(k)). Relabel the
         ! forest; a topological renumbering keeps the same filled graph.
         do k = 1, n
@@ -635,10 +639,10 @@ contains
         do k = 1, n
             next(k) = 0
             if (parent(post(k)) > 0) next(k) = head(parent(post(k)))
-            stack(k) = count(post(k))
+            stack(k,1) = count(post(k))
         end do
         parent = next
-        count = stack
+        count = stack(:,1)
         do k = 1, n
             finv(self%col_old(k)) = k
         end do
@@ -658,10 +662,10 @@ contains
         self%symbolic_nnz = 2_i8*sum(int(count,i8))+int(n,i8)
 
         call build_nodes(self, n, sptr, sidx, len, parent, count, head, next, &
-            stack, finv, ledger, status)
+            stack(:,1), finv, ledger, status)
         if (.not. status_ok(status)) return
         deallocate(sptr, sidx, parent, count, post, head, next, stack, finv)
-        call release(ledger, 4_i8*(sym_entries+2_i8*(int(n,i8)+1_i8)+7_i8*n), status)
+        call release(ledger, 4_i8*(sym_entries+2_i8*(int(n,i8)+1_i8)+(6_i8+team)*n), status)
         if (.not. status_ok(status)) return
 
         self%map_nnz = 0
@@ -861,100 +865,109 @@ contains
     end subroutine pattern_transpose
 
     integer(i8) function symmetric_entries(n, ptr, graph, tptr, tidx, mark) result(len)
-        ! Entries of B + B^T + I without duplicates.
+        ! Entries of B + B^T + I without duplicates, counted by one thread per
+        ! column of mark.
         integer, intent(in) :: n, ptr(:), graph(:), tptr(:), tidx(:)
-        integer, intent(out) :: mark(:)
-        integer :: c, e
-        mark(1:n) = 0
+        integer, intent(out), contiguous :: mark(:,:)
+        integer :: c, t
         len = 0
+        !$omp parallel num_threads(size(mark,2)) default(shared) private(c, t) &
+        !$omp reduction(+:len) if(size(mark,2) > 1)
+        t = 1
+        !$ t = omp_get_thread_num()+1
+        mark(:,t) = 0
+        !$omp do schedule(dynamic,256)
         do c = 1, n
-            mark(c) = c
-            len = len+1
-            do e = ptr(c), ptr(c+1)-1
-                if (mark(graph(e)) == c) cycle
-                mark(graph(e)) = c
-                len = len+1
-            end do
-            do e = tptr(c), tptr(c+1)-1
-                if (mark(tidx(e)) == c) cycle
-                mark(tidx(e)) = c
-                len = len+1
-            end do
+            len = len+column_entries(c, ptr, graph, tptr, tidx, mark(:,t))
         end do
+        !$omp end do
+        !$omp end parallel
     end function symmetric_entries
+
+    integer function column_entries(c, ptr, graph, tptr, tidx, mark) result(len)
+        ! Labels of B(:, c), B(c, :) and c without duplicates.
+        integer, intent(in) :: c, ptr(:), graph(:), tptr(:), tidx(:)
+        integer, intent(inout) :: mark(:)
+        integer :: e
+        mark(c) = c
+        len = 1
+        do e = ptr(c), ptr(c+1)-1
+            if (mark(graph(e)) == c) cycle
+            mark(graph(e)) = c
+            len = len+1
+        end do
+        do e = tptr(c), tptr(c+1)-1
+            if (mark(tidx(e)) == c) cycle
+            mark(tidx(e)) = c
+            len = len+1
+        end do
+    end function column_entries
 
     subroutine build_symmetric(n, ptr, graph, tptr, tidx, inverse, sptr, sidx, &
             mark, len, nthreads)
         ! Sorted, duplicate-free full CSC of S = P (B + B^T + I) P^T, where B
         ! is the pattern (ptr, graph), (tptr, tidx) its transpose and inverse
         ! maps its labels to the new ones. sidx needs symmetric_entries
-        ! entries; len returns them.
+        ! entries; len returns them. One thread per column of mark collects,
+        ! nthreads sort.
         integer, intent(in) :: n, ptr(:), graph(:), tptr(:), tidx(:), inverse(:)
         integer, intent(in) :: nthreads
         integer(i8), intent(out) :: sptr(:), len
-        integer, intent(out) :: sidx(:), mark(:)
+        integer, intent(out) :: sidx(:)
+        integer, intent(out), contiguous :: mark(:,:)
         integer(i8) :: q
-        integer :: c, e, l
-        logical :: parallel_sort
+        integer :: c, e, l, t
         ! Column l of S lists the labels of B(:, c), B(c, :) and c for
-        ! c = inverse^-1(l); count each column, then fill in column order.
-        mark(1:n) = 0
-        sptr = 0
-        do c = 1, n
-            l = inverse(c)
-            mark(c) = c
-            sptr(l+1) = 1
-            do e = ptr(c), ptr(c+1)-1
-                if (mark(graph(e)) == c) cycle
-                mark(graph(e)) = c
-                sptr(l+1) = sptr(l+1)+1
-            end do
-            do e = tptr(c), tptr(c+1)-1
-                if (mark(tidx(e)) == c) cycle
-                mark(tidx(e)) = c
-                sptr(l+1) = sptr(l+1)+1
-            end do
-        end do
+        ! c = inverse^-1(l); count each column, then fill it.
         sptr(1) = 1
+        !$omp parallel num_threads(size(mark,2)) default(shared) private(c, t) &
+        !$omp if(size(mark,2) > 1)
+        t = 1
+        !$ t = omp_get_thread_num()+1
+        mark(:,t) = 0
+        !$omp do schedule(dynamic,256)
+        do c = 1, n
+            sptr(inverse(c)+1) = column_entries(c, ptr, graph, tptr, tidx, mark(:,t))
+        end do
+        !$omp end do
+        !$omp end parallel
         do l = 1, n
             sptr(l+1) = sptr(l+1)+sptr(l)
         end do
-        mark(1:n) = 0
+        !$omp parallel num_threads(size(mark,2)) default(shared) private(c, e, q, t) &
+        !$omp if(size(mark,2) > 1)
+        t = 1
+        !$ t = omp_get_thread_num()+1
+        mark(:,t) = 0
+        !$omp do schedule(dynamic,256)
         do c = 1, n
-            l = inverse(c)
-            q = sptr(l)
-            mark(c) = c
-            sidx(q) = l
+            q = sptr(inverse(c))
+            mark(c,t) = c
+            sidx(q) = inverse(c)
             q = q+1
             do e = ptr(c), ptr(c+1)-1
-                if (mark(graph(e)) == c) cycle
-                mark(graph(e)) = c
+                if (mark(graph(e),t) == c) cycle
+                mark(graph(e),t) = c
                 sidx(q) = inverse(graph(e))
                 q = q+1
             end do
             do e = tptr(c), tptr(c+1)-1
-                if (mark(tidx(e)) == c) cycle
-                mark(tidx(e)) = c
+                if (mark(tidx(e),t) == c) cycle
+                mark(tidx(e),t) = c
                 sidx(q) = inverse(tidx(e))
                 q = q+1
             end do
         end do
+        !$omp end do
+        !$omp end parallel
         len = sptr(n+1)-1
-        parallel_sort = nthreads > 1 .and. n >= 1024
-        if (parallel_sort) then
-            !$omp parallel do num_threads(nthreads) default(shared) private(l) &
-            !$omp schedule(dynamic,32)
-            do l = 1, n
-                call supernode_sort_rows(sidx(sptr(l):sptr(l+1)-1), 1, &
-                    int(sptr(l+1)-sptr(l)))
-            end do
-            !$omp end parallel do
-        else
-            do l = 1, n
-                call supernode_sort_rows(sidx(sptr(l):sptr(l+1)-1), 1, &
-                    int(sptr(l+1)-sptr(l)))
-            end do
-        end if
+        !$omp parallel do num_threads(nthreads) default(shared) private(l) &
+        !$omp schedule(dynamic,32) if(nthreads > 1 .and. n >= 1024)
+        do l = 1, n
+            call supernode_sort_rows(sidx(sptr(l):sptr(l+1)-1), 1, &
+                int(sptr(l+1)-sptr(l)))
+        end do
+        !$omp end parallel do
     end subroutine build_symmetric
 
     subroutine etree_postorder(n, parent, count, post, head, next, stack)
@@ -1522,43 +1535,52 @@ contains
         request = self%nthreads
     end function thread_request
 
+    pure integer(i8) function entry_position(self, k, l) result(p)
+        ! Panel position of entry (k, l) in new labels, 0 outside the structure.
+        class(slu_factor_t), intent(in) :: self
+        integer, intent(in) :: k, l
+        integer :: dk, dl, pos
+        dl = self%sched%colnode(l)
+        dk = self%sched%colnode(k)
+        p = 0_i8
+        if (dk == dl) then
+            p = self%panels(dl)%offset_l &
+                +int(l-self%panels(dl)%first,i8)*self%panels(dl)%m &
+                +(k-self%panels(dl)%first+1)
+        else if (k > l) then
+            pos = supernode_find_row(self%panels(dl)%supernode_t, k)
+            if (pos > 0) p = self%panels(dl)%offset_l &
+                +int(l-self%panels(dl)%first,i8)*self%panels(dl)%m+pos
+        else
+            pos = supernode_find_row(self%panels(dk)%supernode_t, l)
+            if (pos > 0) p = self%panels(dk)%offset_u+int(k-self%panels(dk)%first,i8) &
+                *(self%panels(dk)%m-self%panels(dk)%width) &
+                +(pos-self%panels(dk)%width)
+        end if
+    end function entry_position
+
     subroutine build_assembly_map(self, ptr, rows)
-        ! Panel position of every entry of the analysed pattern, as assemble
-        ! computes it by search. An entry outside the structure (impossible
-        ! for the analysed pattern) leaves the map unused.
+        ! Panel position of every entry of the analysed pattern. An entry
+        ! outside the structure (impossible for the analysed pattern) leaves
+        ! the map unused.
         class(slu_factor_t), intent(inout) :: self
         integer, intent(in) :: ptr(:), rows(:)
-        integer :: l, c, e, k, dl, dk, pos
-        integer(i8) :: p
-        self%map_ready = .false.
+        integer :: l, c, e
+        logical :: fits
         self%map_ptr = ptr(1:self%n+1)
         self%map_rows = rows(1:self%map_nnz)
+        fits = .true.
+        !$omp parallel do num_threads(self%sched%active_threads) default(shared) &
+        !$omp private(l, c, e) reduction(.and.:fits) schedule(static,64)
         do l = 1, self%n
             c = self%col_old(l)
-            dl = self%sched%colnode(l)
             do e = ptr(c), ptr(c+1)-1
-                k = self%row_new(rows(e))
-                dk = self%sched%colnode(k)
-                if (dk == dl) then
-                    p = self%panels(dl)%offset_l &
-                        +int(l-self%panels(dl)%first,i8)*self%panels(dl)%m &
-                        +(k-self%panels(dl)%first+1)
-                else if (k > l) then
-                    pos = supernode_find_row(self%panels(dl)%supernode_t, k)
-                    if (pos == 0) return
-                    p = self%panels(dl)%offset_l &
-                        +int(l-self%panels(dl)%first,i8)*self%panels(dl)%m+pos
-                else
-                    pos = supernode_find_row(self%panels(dk)%supernode_t, l)
-                    if (pos == 0) return
-                    p = self%panels(dk)%offset_u+int(k-self%panels(dk)%first,i8) &
-                        *(self%panels(dk)%m-self%panels(dk)%width) &
-                        +(pos-self%panels(dk)%width)
-                end if
-                self%map_pos(e) = p
+                self%map_pos(e) = entry_position(self, self%row_new(rows(e)), l)
+                fits = fits .and. self%map_pos(e) > 0_i8
             end do
         end do
-        self%map_ready = .true.
+        !$omp end parallel do
+        self%map_ready = fits
     end subroutine build_assembly_map
 
     subroutine add_assembly_map(self, ptr, rows)
@@ -1895,7 +1917,7 @@ contains
         integer, allocatable :: up(:), dhead(:), dtail(:), dnext(:)
         integer, allocatable :: apt(:), arows(:), graph(:), finv(:)
         integer, allocatable :: sidx(:), parent(:), count(:), col_old(:), row_old(:)
-        integer, allocatable :: tptr(:), tidx(:)
+        integer, allocatable :: tptr(:), tidx(:), marks(:,:)
         integer(i8), allocatable :: sptr(:)
         integer(i8) :: sym, len
         real(dp), allocatable :: drp(:), dcp(:)
@@ -1977,12 +1999,14 @@ contains
         allocate(sptr(n+1), parent(n), count(n), tptr(n+1), tidx(nnz), stat=ierr)
         if (ierr /= 0) goto 910
         call pattern_transpose(n, apt, graph, tptr, tidx)
-        sym = symmetric_entries(n, apt, graph, tptr, tidx, mark)
+        allocate(marks(n,self%requested_threads), stat=ierr)
+        if (ierr /= 0) goto 910
+        sym = symmetric_entries(n, apt, graph, tptr, tidx, marks)
         allocate(sidx(sym), stat=ierr)
         if (ierr /= 0) goto 910
-        call build_symmetric(n, apt, graph, tptr, tidx, finv, sptr, sidx, mark, &
+        call build_symmetric(n, apt, graph, tptr, tidx, finv, sptr, sidx, marks, &
             len, self%requested_threads)
-        deallocate(tptr, tidx)
+        deallocate(tptr, tidx, marks)
         call native_symbolic_counts(n, sptr, sidx(1:len), parent, count, status)
         if (.not. status_ok(status)) return
         self%symbolic_nnz = 2_i8*sum(int(count,i8))+int(n,i8)
@@ -2091,62 +2115,62 @@ contains
 
     subroutine assemble(self, ptr, rows, values, status)
         ! M(k,l) = drp(k)*A(i,c)*dcp(l) into the L or Ut panel that owns it;
-        ! also ||M||_inf (row sums in the solve scratch) and max |M|.
+        ! also ||M||_inf (row sums in the solve scratch) and max |M|. The sums
+        ! are serial, so that they have the same bits for every team.
         class(slu_factor_t), intent(inout) :: self
         integer, intent(in) :: ptr(:), rows(:)
         real(dp), intent(in) :: values(:)
         type(fortsparse_status_t), intent(out) :: status
-        integer :: l, c, e, k, dl, dk, pos
+        integer :: l, c, e, k
         integer(i8) :: p
         real(dp) :: v
-        logical :: mapped
+        logical :: mapped, fits
         mapped = map_matches(self, ptr, rows)
-        self%values = 0.0_dp
-        self%solve_work(1:self%n) = 0.0_dp
-        self%max_abs_m = 0.0_dp
-        call status_set(status, FORTSPARSE_INVALID_MATRIX, &
-            'supernodal LU: pattern outside the analyzed structure')
+        fits = .true.
+        !$omp parallel num_threads(self%sched%active_threads) default(shared) &
+        !$omp private(l, c, e, k, p) reduction(.and.:fits) &
+        !$omp if(self%sched%active_threads > 1)
+        !$omp do schedule(static)
+        do p = 1_i8, size(self%values,kind=i8)
+            self%values(p) = 0.0_dp
+        end do
+        !$omp end do
+        !$omp do schedule(static,64)
         do l = 1, self%n
+            if (.not. fits) cycle
             c = self%col_old(l)
-            dl = self%sched%colnode(l)
             do e = ptr(c), ptr(c+1)-1
                 k = self%row_new(rows(e))
-                v = slu_scale(self%drp(k), values(e), self%dcp(l))
-                self%solve_work(k) = slu_update(self%solve_work(k), -1.0_dp, abs(v))
-                self%max_abs_m = max(self%max_abs_m, abs(v))
                 if (mapped) then
-                    self%values(self%map_pos(e)) = v
-                    cycle
-                end if
-                dk = self%sched%colnode(k)
-                if (dk == dl) then
-                    p = self%panels(dl)%offset_l &
-                        +int(l-self%panels(dl)%first,i8)*self%panels(dl)%m &
-                        +(k-self%panels(dl)%first+1)
-                else if (k > l) then
-                    pos = supernode_find_row(self%panels(dl)%supernode_t, k)
-                    if (pos == 0) goto 900
-                    p = self%panels(dl)%offset_l &
-                        +int(l-self%panels(dl)%first,i8)*self%panels(dl)%m+pos
+                    p = self%map_pos(e)
                 else
-                    pos = supernode_find_row(self%panels(dk)%supernode_t, l)
-                    if (pos == 0) goto 900
-                    p = self%panels(dk)%offset_u+int(k-self%panels(dk)%first,i8) &
-                        *(self%panels(dk)%m-self%panels(dk)%width) &
-                        +(pos-self%panels(dk)%width)
+                    p = entry_position(self, k, l)
                 end if
-                self%values(p) = v
+                fits = fits .and. p > 0_i8
+                if (p > 0_i8) self%values(p) = &
+                    slu_scale(self%drp(k), values(e), self%dcp(l))
             end do
         end do
-        self%anorm = 0.0_dp
-        do k = 1, self%n
-            self%anorm = max(self%anorm, self%solve_work(k))
+        !$omp end do
+        !$omp end parallel
+        call status_set(status, FORTSPARSE_INVALID_MATRIX, &
+            'supernodal LU: pattern outside the analyzed structure')
+        if (.not. fits) return
+        self%solve_work(1:self%n) = 0.0_dp
+        self%max_abs_m = 0.0_dp
+        do l = 1, self%n
+            c = self%col_old(l)
+            do e = ptr(c), ptr(c+1)-1
+                k = self%row_new(rows(e))
+                v = abs(slu_scale(self%drp(k), values(e), self%dcp(l)))
+                self%solve_work(k) = slu_update(self%solve_work(k), -1.0_dp, v)
+                self%max_abs_m = max(self%max_abs_m, v)
+            end do
         end do
+        self%anorm = maxval(self%solve_work(1:self%n))
         self%tau_abs = self%tau*self%anorm
         self%solve_work(1:self%n) = 0.0_dp
         call status_set(status, FORTSPARSE_OK, '')
-        return
-        900     self%solve_work(1:self%n) = 0.0_dp
     end subroutine assemble
 
 
